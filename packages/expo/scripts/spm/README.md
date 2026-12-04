@@ -60,8 +60,10 @@ output. The command runs React Native's script directly, because Expo apps do no
 Flavored runtime frameworks are not SwiftPM products or binary targets. The
 plugin creates a binary-free compile interface tree containing their public
 headers, module maps, and Swift module interfaces. Expo source packages compile
-against that stable tree, while React Native owns the only runtime link/embed
-path.
+against that stable tree, while React Native owns the runtime link/embed path
+for these per-configuration frameworks. A framework with one binary for every
+configuration, such as expo-sqlite's `vec.xcframework`, is a SwiftPM binary
+target instead, and Xcode links and embeds it.
 
 Every Expo source target uses exactly the products supplied in
 `context.react.products`: `ReactHeaders`, `ReactNativeHeaders`,
@@ -204,12 +206,27 @@ these three rules, in this order:
    `EXDevClientNetworkInspector` only, with no compiler define. This is not
    available on `main` yet (see Known gaps).
 3. **Only a module built from source can honor the switch.** Use a generated
-   settings package. The plugin cannot generate settings packages yet. A Swift
-   reader imports Swift constants. C cannot read a Swift constant, so a C or
-   C++ reader gets macros that are generated from the same constants: a
-   constant with a `macro` field, in a `<name>C` target. The settings-package
-   generator, which is not on `main` yet, defines the exact shape. A settings
-   package holds no binary targets.
+   settings package (see Settings packages). A Swift reader imports Swift
+   constants. C cannot read a Swift constant, so a C or C++ reader gets macros
+   that are generated from the same constants: a constant with a `macro` field,
+   in a `<name>C` target. A settings package holds no binary targets.
+
+An `autolinkWhen` condition on a Podfile property (`podfileProperty`) has two
+forms. With `disabledValue`, the product is linked unless the property has
+that value. With `equals`, the product is linked only when the property
+has that value. A condition cannot have both. Example: `ExpoSQLiteVec` in
+`packages/expo-sqlite/spm.config.json` uses `equals`. Only a product's
+`autolinkWhen` accepts `equals`. The `autolinkWhen` of an `spmPackages`
+entry (rule 1) will accept only the `disabledValue` form. This is not available
+on `main` yet.
+
+A product with `manifestOnly: true` exists only in the module's checked-in
+`Package.swift`. It has no pod and no prebuild unit, and it also sets
+`sourceOnly: true`, so the prebuild flow skips it. CocoaPods autolinking
+ignores the entry. The plugin reads only its `autolinkWhen` condition, to
+decide whether the app links the product. A `podName` condition never matches
+a `manifestOnly` product. Example: `ExpoSQLiteVec` in
+`packages/expo-sqlite/spm.config.json`.
 
 Every `autolinkWhen` switch and every rule 3 switch has a key in
 `ios/Podfile.properties.json`. Read the key through `readPodfileProperties` in
@@ -262,8 +279,9 @@ the part at runtime in one of these ways:
 The plugin does not follow the rules everywhere yet. This list is not complete:
 
 - These podspec switches set compiler flags and have no SwiftPM carrier:
-  `updatesNativeDebug`, `updatesCustomInit`, `updatesCopyEmbeddedAssets`,
-  `expo.sqlite.enableFTS`, and `expo.sqlite.customBuildFlags`.
+  `expo.sqlite.enableFTS` and `expo.sqlite.customBuildFlags`.
+- `updatesNativeDebug`, `updatesCustomInit`, and `updatesCopyEmbeddedAssets`
+  reach `ExpoUpdatesSettings`, but expo-updates does not read that package yet.
 - These rule 1 switches have no SwiftPM carrier: `expo.sqlite.useSQLCipher`,
   `expo.sqlite.withSQLiteVecExtension`, and
   `expo.updates.useThirdPartySQLitePod`.
@@ -287,6 +305,133 @@ The plugin does not follow the rules everywhere yet. This list is not complete:
 - A patched copy of a third-party package (see Patched third-party packages)
   makes SwiftPM print `Conflicting identity for <package>`. SwiftPM says that
   this warning will become an error in a future version.
+
+## Settings packages
+
+A podspec can pass settings to its module as compiler flags, from environment
+variables or `Podfile.properties.json`. A checked-in `Package.swift` cannot take
+flags from the app. Instead it depends on a settings package by path, such as
+`../ExpoUpdatesSettings`, and its sources read `public let` constants from that
+module. The plugin generates the package in `direct/`, next to the headers
+packages, and writes a file only when its contents change. A constant that the
+podspec sets only for Debug builds is declared inside `#if DEBUG`. In Release, a
+Bool constant is `false`, and an Int or a String constant is not declared. The
+sync fails on a String value with a control character, such as a line break.
+
+A settings package holds settings only, never a binary. An optional binary is a
+separate product of the package that ships it. The plugin lists that product
+only when its Podfile property turns it on, and SwiftPM builds and embeds a
+product only when the app depends on it.
+
+`ExpoUpdatesSettings` holds the flags `EXUpdates.podspec` sets:
+
+- `nativeDebug`, Debug only: `EX_UPDATES_NATIVE_DEBUG=1`, or the
+  `updatesNativeDebug` property is `"true"`.
+- `customInit`: `EX_UPDATES_CUSTOM_INIT=1`, or `updatesCustomInit` is `"true"`.
+- `copyEmbeddedAssets`: `EX_UPDATES_COPY_EMBEDDED_ASSETS=1`, or
+  `updatesCopyEmbeddedAssets` is `"true"`.
+- `assertInvalidState`: `EX_UPDATES_ASSERT_INVALID_STATE` is `1` or `true`.
+- `usesDevClient`, Debug only: the dev client package is autolinked and
+  `nativeDebug` is off. The dev client package is `expo-dev-client`, or the one
+  the `expo.updates.devClientPackage` property names.
+
+The sync fails when a manifest depends on `ExpoUpdatesSettings` and
+`expo-updates` is not autolinked.
+
+A settings package can also hold C macros for Objective-C sources. It then has a
+second target, `<name>C`, in the same product. Its public header is
+`<name>/<name>.h`. A String macro is a C string literal that holds the same
+string as the Swift constant.
+
+A Bool macro is `1` or `0`, and an Int macro is a decimal number. A String macro
+can also name a C symbol, such as a function. Its value is then written without
+quotes, and the sync fails when the value is not a C identifier. A constant that
+the podspec sets only for Debug builds cannot be a macro.
+
+`ExpoObserveSettings` holds the definitions `ExpoObserve.podspec` sets. Each one
+is a Swift String constant, and a String macro in
+`<ExpoObserveSettings/ExpoObserveSettings.h>`:
+
+- `EXPO_OBSERVE_VERSION`: the version in the `package.json` of `expo-observe`, in
+  the directory where autolinking found the module.
+- `REACT_NATIVE_VERSION`, `EXPO_SDK_VERSION`: the version in the `package.json`
+  of `react-native` and `expo` that the app resolves.
+- `EAS_BUILD_ID`, as macro `EXPO_EAS_BUILD_ID`: the `EAS_BUILD_ID` environment
+  variable. Neither is declared when the variable is unset or empty.
+
+The podspec passes these macros as raw tokens, so an Objective-C source
+stringizes a macro only when the header is missing.
+
+The sync fails when one of these `package.json` files is missing, is not valid
+JSON, or has no version. The files are watch paths, so a version change makes
+the next build sync.
+
+The sync reads `EAS_BUILD_ID` when it generates `ExpoObserveSettings`. React
+Native syncs the packages again only when a file changes, so a local rebuild
+keeps the old ID until the next sync. CocoaPods does the same: it reads the
+variable at `pod install`, and a rebuild without `pod install` keeps the old ID.
+An EAS build runs fresh, so it always holds the ID of that build.
+
+The sync fails when a manifest depends on `ExpoObserveSettings` and
+`expo-observe` is not autolinked.
+
+`ExpoSQLiteConfig` holds the SQLite defines `ExpoSQLite.podspec` passes, as
+macros in the podspec's order. The expo-sqlite C sources include
+`ExpoSQLiteConfig/ExpoSQLiteConfig.h`:
+
+- The default defines.
+- The full-text search defines, unless `expo.sqlite.enableFTS` is `"false"`.
+- The SQLCipher defines, when `expo.sqlite.useSQLCipher` is `"true"`.
+  `EXPO_SQLITE_USE_SQLCIPHER` makes the expo-sqlite C sources compile the
+  SQLCipher amalgamation.
+
+Each flag of `expo.sqlite.customBuildFlags` then changes these defines, in
+order. `-DNAME` sets `NAME` to `1`, and `-DNAME=VALUE` sets it to `VALUE`, a
+decimal integer or a C identifier. A define that already exists keeps its
+place. `-UNAME` removes `NAME`. The sync leaves out any other flag and prints a
+warning, for example `-O2`, `-D NAME` or `-DNAME=1.5`. It also leaves out a
+`-D` or `-U` flag for the reserved name `EXPO_SQLITE_USE_SQLCIPHER` and prints
+a warning. Set `expo.sqlite.useSQLCipher` instead.
+
+When `expo.sqlite.useSQLCipher` is `"true"`, the sync fails unless expo-sqlite
+is built from source through a manifest that depends on `ExpoSQLiteConfig`,
+because any other build is plain SQLite and stores the data unencrypted.
+
+expo-sqlite's `Package.swift` declares `ios/vec.xcframework` as the binary
+target of its `ExpoSQLiteVec` product. The `autolinkWhen` condition of
+`ExpoSQLiteVec` in expo-sqlite's `spm.config.json` sets `equals` to
+`"true"` for `expo.sqlite.withSQLiteVecExtension`. The plugin links
+`ExpoSQLiteVec` only when the property is `"true"`, so Xcode then links and
+embeds `vec.framework`. The change takes effect after
+`setup-apple-spm.js update`, or on the second build: the build-time sync
+regenerates the packages after Xcode has resolved the package graph. If the
+sync does not link `ExpoSQLiteVec`, for example because expo-sqlite is
+precompiled or its installed `Package.swift` does not declare the product, the
+sync prints a warning instead.
+
+This is a trade-off. A precompiled expo-sqlite cannot link `ExpoSQLiteVec`,
+but when `expo.sqlite.withSQLiteVecExtension` is `"true"`, the sync only
+warns. For other companions that a Podfile property gates, a precompiled
+module fails the sync when the property turns the companion on and the plugin
+cannot link the companion from its own XCFramework.
+
+## expo-updates build phase
+
+When `expo-updates` is autolinked, the plugin adds the app target build phase
+"Generate updates resources for expo-updates", as `EXUpdates.podspec` does.
+Before the app's sources compile, the phase finds the installed `expo-updates`
+and runs its `scripts/create-updates-resources-ios.sh` with
+`EX_UPDATES_ALLOW_NON_PODS=1`, because there is no Pods project. It also sets
+`EX_UPDATES_RESOURCES_DEST` to the app's resources folder. SwiftPM has no
+copy-resources step, so the script must write `EXUpdates.bundle` into the app.
+When `nativeDebug` is on, it also sets `FORCE_BUNDLING=1`, so a Debug build
+embeds the resources too. React Native writes the phase at `spm add` and `spm update`,
+so a change to that setting needs `spm update`.
+
+To turn the phase off, set `"expo.updates.createUpdatesResources": "false"` in
+`ios/Podfile.properties.json`. CocoaPods reads the same key. When the key is
+absent, CocoaPods falls back to the Podfile global
+`$expo_updates_create_updates_resources`. Run `spm update` after a change.
 
 ## Unsupported modules
 

@@ -3,7 +3,13 @@
 const fs = require('fs');
 const path = require('path');
 
-const { dumpModuleManifest, emitDirectPackage, headersStandInsOf } = require('../direct');
+const {
+  dumpModuleManifest,
+  emitDirectPackage,
+  headersStandInsOf,
+  settingsPackagesOf,
+} = require('../direct');
+const { gateProducts, indexAutolinkConditions } = require('../plugin');
 const { makeTempDir, removeTempDirs } = require('./helpers');
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
@@ -62,14 +68,31 @@ const DIRECT_MANIFESTS = [
   ['expo-mail-composer', 'ExpoMailComposer', CORE_ONLY],
   ['expo-mesh-gradient', 'ExpoMeshGradient', CORE_ONLY],
   ['expo-network', 'ExpoNetwork', CORE_ONLY],
+  [
+    'expo-observe',
+    'ExpoObserve',
+    ['ExpoModulesCoreHeaders', 'EASClientHeaders', 'EXUpdatesInterfaceHeaders'],
+  ],
   ['expo-print', 'ExpoPrint', CORE_ONLY],
   ['expo-secure-store', 'ExpoSecureStore', CORE_ONLY],
   ['expo-sensors', 'ExpoSensors', CORE_ONLY],
   ['expo-sms', 'ExpoSMS', CORE_ONLY],
   ['expo-speech', 'ExpoSpeech', CORE_ONLY],
+  ['expo-sqlite', ['ExpoSQLite', 'ExpoSQLiteVec'], CORE_ONLY],
   ['expo-status-bar', 'ExpoStatusBar', CORE_ONLY],
   ['expo-store-review', 'ExpoStoreReview', CORE_ONLY],
   ['expo-symbols', 'ExpoSymbols', CORE_ONLY],
+  [
+    'expo-updates',
+    'EXUpdates',
+    [
+      'ExpoModulesCoreHeaders',
+      'EXUpdatesInterfaceHeaders',
+      'EASClientHeaders',
+      'EXManifestsHeaders',
+      'EXStructuredHeadersHeaders',
+    ],
+  ],
   ['expo-web-browser', 'ExpoWebBrowser', CORE_ONLY],
   [
     'expo-widgets',
@@ -77,6 +100,12 @@ const DIRECT_MANIFESTS = [
     ['ExpoModulesCoreHeaders', 'ExpoModulesWorkletsHeaders', 'ExpoUIHeaders'],
   ],
 ];
+
+const SETTINGS_PACKAGES_OF = {
+  'expo-observe': ['ExpoObserveSettings'],
+  'expo-sqlite': ['ExpoSQLiteConfig'],
+  'expo-updates': ['ExpoUpdatesSettings'],
+};
 
 // These run the real `swift package dump-package`, so they read the checked-in manifests as
 // SwiftPM does rather than a recorded dump of them.
@@ -90,6 +119,8 @@ it.each(DIRECT_MANIFESTS)(
 
     const { manifest } = dumpModuleManifest(moduleRoot, packageName);
     expect(headersStandInsOf(manifest)).toEqual(standIns);
+    const settingsPackages = settingsPackagesOf(manifest);
+    expect(settingsPackages).toEqual(SETTINGS_PACKAGES_OF[packageName] ?? []);
 
     const outDir = path.join(tmp, 'out');
     const headersXCFrameworks = Object.fromEntries(
@@ -112,6 +143,14 @@ it.each(DIRECT_MANIFESTS)(
       headersXCFrameworks,
       jsiHeadersPkgPath: path.join(outDir, 'ExpoModulesJSIHeaders'),
       macrosPackageRoot,
+      settingsPackages,
+      settingsInputs: {
+        env: {},
+        podfileProperties: {},
+        autolinkedPackages: new Set([packageName]),
+        packageVersion: () => '1.0.0',
+        moduleVersion: () => '1.0.0',
+      },
       manifest,
     });
 
@@ -124,9 +163,57 @@ it.each(DIRECT_MANIFESTS)(
       [productNames].flat().map((name) => ({ name, package: swiftPackageName }))
     );
     expect(fs.realpathSync(link)).toBe(fs.realpathSync(moduleRoot));
+    for (const name of settingsPackages) {
+      expect(fs.existsSync(path.join(outDir, 'direct', name, 'Package.swift'))).toBe(true);
+    }
   },
   60_000
 );
+
+describe('the sqlite-vec gate of the real expo-sqlite', () => {
+  // The fields prebuilt-metadata publishes for each product of the installed spm.config.json.
+  const metadataOf = (moduleRoot) =>
+    new Map(
+      JSON.parse(fs.readFileSync(path.join(moduleRoot, 'spm.config.json'), 'utf8')).products.map(
+        ({ name, podName, manifestOnly, autolinkWhen }) => [
+          podName,
+          { packageRoot: moduleRoot, productName: name, manifestOnly, autolinkWhen },
+        ]
+      )
+    );
+
+  it.each([
+    ['unset', {}, ['ExpoSQLite']],
+    ['"true"', { 'expo.sqlite.withSQLiteVecExtension': 'true' }, ['ExpoSQLite', 'ExpoSQLiteVec']],
+  ])(
+    'links %s withSQLiteVecExtension to the products its checked-in Package.swift exports',
+    (_, podfileProperties, linkedProducts) => {
+      const moduleRoot = installLikeNpm(
+        'expo-sqlite',
+        path.join(makeTempDir('spm-real-gate-'), 'app')
+      );
+      const { manifest } = dumpModuleManifest(moduleRoot, 'expo-sqlite');
+      const emitted = [
+        {
+          identity: { moduleRoot },
+          linkedAs: 'manifest',
+          emission: {
+            productDeps: manifest.products.map(({ name }) => ({ name, package: manifest.name })),
+          },
+        },
+      ];
+
+      const { productDependencies } = gateProducts(
+        emitted,
+        indexAutolinkConditions(metadataOf(moduleRoot)),
+        { declaredPodNames: new Set(), autolinkedPackages: new Set(), podfileProperties }
+      );
+
+      expect(productDependencies.map(({ name }) => name)).toEqual(linkedProducts);
+    },
+    60_000
+  );
+});
 
 /** The targets a product of a dumped manifest builds, with every target they depend on. */
 function targetsBuiltBy(manifest, productName) {
