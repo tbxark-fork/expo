@@ -3,7 +3,11 @@ import { vol } from 'memfs';
 import Module from 'module';
 
 import { Log } from '../../log';
-import { clearNativeFolder, getExistingNativePlatformsAsync } from '../clearNativeFolder';
+import {
+  clearNativeFolder,
+  getExistingNativePlatformsAsync,
+  promptToClearMalformedNativeProjectsAsync,
+} from '../clearNativeFolder';
 import { configureProjectAsync } from '../configureProjectAsync';
 import { prebuildAsync } from '../prebuildAsync';
 import { setupSwiftPMAsync } from '../setupSwiftPM';
@@ -222,14 +226,19 @@ describe('Swift Package Manager', () => {
         vol.unlinkSync(setupScript);
       });
 
-      it(`falls back to CocoaPods and warns how to fix or silence it`, async () => {
-        await prebuildAsync(projectRoot, { platforms: ['ios'], install: true });
+      it(`stops before generating the iOS project and says how to upgrade or keep CocoaPods`, async () => {
+        const result = prebuildAsync(projectRoot, { platforms: ['ios'], install: true });
 
+        await expect(result).rejects.toMatchObject({
+          name: 'CommandError',
+          code: 'SWIFTPM_UNSUPPORTED_REACT_NATIVE',
+          message:
+            'Prebuild stopped because it could not set up Swift Package Manager for iOS. The installed react-native does not include scripts/setup-apple-spm.js. Swift Package Manager requires React Native 0.88 or later, and prebuild uses it for iOS unless the app config sets ios.useCocoaPods. Upgrade react-native to 0.88 or later. If package.json already requires it, install dependencies and run prebuild again. To use CocoaPods instead, add "ios": { "useCocoaPods": true } to the app config.',
+        });
+        expect(updateFromTemplateAsync).not.toHaveBeenCalled();
+        expect(configureProjectAsync).not.toHaveBeenCalled();
         expect(setupSwiftPMAsync).not.toHaveBeenCalled();
-        expect(installCocoaPodsAsync).toHaveBeenCalledWith(projectRoot);
-        expect(warnings()).toEqual([
-          'Could not set up Swift Package Manager for iOS because the installed react-native does not include scripts/setup-apple-spm.js, so prebuild uses CocoaPods. Swift Package Manager requires React Native 0.88 or later. If package.json already requires it, install dependencies and run prebuild again. To keep CocoaPods without this warning, add "ios": { "useCocoaPods": true } to the app config.',
-        ]);
+        expect(installCocoaPodsAsync).not.toHaveBeenCalled();
       });
 
       it(`keeps Swift Package Manager when the iOS project already uses it`, async () => {
@@ -239,6 +248,54 @@ describe('Swift Package Manager', () => {
 
         expect(setupSwiftPMAsync).toHaveBeenCalledWith(projectRoot, { install: true });
         expect(installCocoaPodsAsync).not.toHaveBeenCalled();
+      });
+
+      it(`stops before generating the iOS project when its marker was in a malformed project that prebuild cleared`, async () => {
+        vol.writeFileSync(marker, '{}');
+        vol.unlinkSync(`${projectRoot}/ios/App.xcodeproj/project.pbxproj`);
+        jest.mocked(promptToClearMalformedNativeProjectsAsync).mockImplementationOnce(async () => {
+          vol.rmSync(`${projectRoot}/ios`, { recursive: true, force: true });
+        });
+
+        const result = prebuildAsync(projectRoot, { platforms: ['ios'], install: true });
+
+        await expect(result).rejects.toMatchObject({ code: 'SWIFTPM_UNSUPPORTED_REACT_NATIVE' });
+        expect(updateFromTemplateAsync).not.toHaveBeenCalled();
+      });
+
+      describe('with --clean', () => {
+        beforeEach(() => {
+          vol.fromJSON({ [`${projectRoot}/android/build.gradle`]: '' });
+          jest.mocked(getExistingNativePlatformsAsync).mockResolvedValue(['ios', 'android']);
+          jest.mocked(clearNativeFolder).mockImplementation(async (root, platforms) => {
+            for (const platform of platforms) {
+              vol.rmSync(`${root}/${platform}`, { recursive: true, force: true });
+            }
+          });
+        });
+
+        afterEach(() => {
+          jest.mocked(getExistingNativePlatformsAsync).mockResolvedValue([]);
+          jest.mocked(clearNativeFolder).mockResolvedValue(undefined);
+        });
+
+        it.each([
+          ['without a marker', () => {}],
+          ['with a marker that --clean would delete', () => vol.writeFileSync(marker, '{}')],
+        ])(`stops before deleting the native folders (%s)`, async (_, setUp) => {
+          setUp();
+
+          const result = prebuildAsync(projectRoot, {
+            platforms: ['ios', 'android'],
+            install: true,
+            clean: true,
+          });
+
+          await expect(result).rejects.toMatchObject({ code: 'SWIFTPM_UNSUPPORTED_REACT_NATIVE' });
+          expect(clearNativeFolder).not.toHaveBeenCalled();
+          expect(vol.existsSync(`${projectRoot}/ios`)).toBe(true);
+          expect(vol.existsSync(`${projectRoot}/android`)).toBe(true);
+        });
       });
     });
   });
