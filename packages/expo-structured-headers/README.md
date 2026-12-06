@@ -1,10 +1,8 @@
 # expo-structured-headers
 
-Java and Swift implementations of https://httpwg.org/specs/rfc8941.html.
+Kotlin and Swift implementations of https://httpwg.org/specs/rfc8941.html.
 
-The Swift implementation supports both parsing and serialization with full RFC 8941 dictionary and parameter ordering.
-
-The Java implementation is a derivative of https://github.com/reschke/structured-fields, modified for Android API level 21 compatibility and with the package name in each source file changed.
+Both implementations support full RFC 8941 parsing and serialization with dictionary and parameter ordering.
 
 ## API documentation
 
