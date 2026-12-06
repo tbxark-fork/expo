@@ -4,6 +4,7 @@
 
 import Foundation
 import CommonCrypto
+import ExpoStructuredHeaders
 
 internal struct CodeSigningMetadataFields {
   static let KeyIdFieldKey = "keyid"
@@ -47,15 +48,13 @@ public final class CodeSigningConfiguration: NSObject {
     self.allowUnsignedManifests = allowUnsignedManifests
   }
 
-  /**
-   * String escaping is defined by https://www.rfc-editor.org/rfc/rfc8941.html#section-3.3.3
-   */
-  private static func escapeStructuredHeaderStringItem(_ str: String) -> String {
-    return str.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-  }
-
   internal func createAcceptSignatureHeader() -> String {
-    return "sig, keyid=\"\(CodeSigningConfiguration.escapeStructuredHeaderStringItem(keyIdFromMetadata))\", alg=\"\(CodeSigningConfiguration.escapeStructuredHeaderStringItem(algorithmFromMetadata.rawValue))\""
+    let header: StructuredDictionary = [
+      "sig": true,
+      "keyid": .string(keyIdFromMetadata),
+      "alg": .string(algorithmFromMetadata.rawValue)
+    ]
+    return (try? StructuredHeaders.serialize(header)) ?? ""
   }
 
   internal func validateSignature(

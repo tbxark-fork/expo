@@ -1,9 +1,7 @@
 package expo.modules.updates.codesigning
 
 import android.util.Base64
-import expo.modules.structuredheaders.BooleanItem
-import expo.modules.structuredheaders.Dictionary
-import expo.modules.structuredheaders.StringItem
+import expo.modules.structuredheaders.structuredDictionary
 import expo.modules.updates.codesigning.CertificateChain.Companion.expoProjectInformation
 import expo.modules.updates.logging.UpdatesLogger
 import expo.modules.updatesinterface.UpdatesLogMessage
@@ -112,15 +110,11 @@ class CodeSigningConfiguration(
     )
   }
 
-  fun getAcceptSignatureHeader(): String {
-    return Dictionary.valueOf(
-      mapOf(
-        CODE_SIGNING_SIGNATURE_STRUCTURED_FIELD_KEY_SIGNATURE to BooleanItem.valueOf(true),
-        CODE_SIGNING_SIGNATURE_STRUCTURED_FIELD_KEY_KEY_ID to StringItem.valueOf(keyIdFromMetadata),
-        CODE_SIGNING_SIGNATURE_STRUCTURED_FIELD_KEY_ALGORITHM to StringItem.valueOf(algorithmFromMetadata.algorithmName)
-      )
-    ).serialize()
-  }
+  fun getAcceptSignatureHeader(): String = structuredDictionary {
+    CODE_SIGNING_SIGNATURE_STRUCTURED_FIELD_KEY_SIGNATURE to true
+    CODE_SIGNING_SIGNATURE_STRUCTURED_FIELD_KEY_KEY_ID to keyIdFromMetadata
+    CODE_SIGNING_SIGNATURE_STRUCTURED_FIELD_KEY_ALGORITHM to algorithmFromMetadata.algorithmName
+  }.serialize()
 
   companion object {
     fun separateCertificateChain(certificateChainInManifestResponse: String): List<String> {
