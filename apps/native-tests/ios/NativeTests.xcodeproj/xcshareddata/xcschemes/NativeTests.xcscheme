@@ -103,8 +103,8 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "46E81F30FC8478806E47C555EFC1B53F"
-               BuildableName = "EXStructuredHeaders-Unit-Tests.xctest"
-               BlueprintName = "EXStructuredHeaders-Unit-Tests"
+               BuildableName = "ExpoStructuredHeaders-Unit-Tests.xctest"
+               BlueprintName = "ExpoStructuredHeaders-Unit-Tests"
                ReferencedContainer = "container:Pods/Pods.xcodeproj">
             </BuildableReference>
          </TestableReference>
