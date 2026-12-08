@@ -249,7 +249,7 @@ function asHermesPromise(promise: Promise<unknown>, index: number) {
 test.each(NODE_PARITY_CASES)('prints %s as Node does', async (_name, create) => {
   const session = createSession({ '1': create() });
 
-  expect(await resolveConsoleArgsAsync(session, [object('1')])).toEqual([
+  expect(await resolveConsoleArgsAsync(session, [object('1')], 80)).toEqual([
     formatWithOptions({ breakLength: 80 }, expected(create())),
   ]);
 });
@@ -268,9 +268,25 @@ test('prints a nested error as its headline, with its cause', async () => {
   const error = new TypeError('bad', { cause: new Error('root') });
   const session = createSession({ '1': { error } });
 
-  expect(await resolveConsoleArgsAsync(session, [object('1')])).toEqual([
+  expect(await resolveConsoleArgsAsync(session, [object('1')], 80)).toEqual([
     '{ error: [TypeError: bad] { [cause]: [Error: root] } }',
   ]);
+});
+
+test('sends one key of an object past the depth limit', async () => {
+  const store = Object.fromEntries(
+    Array.from({ length: 5000 }, (_, index) => [`entry${index}`, 1])
+  );
+  const create = () => ({ a: { b: { store, list: Object.keys(store), empty: {} } } });
+  const session = createSession({ '1': create() });
+
+  expect(await resolveConsoleArgsAsync(session, [object('1')], 80)).toEqual([
+    formatWithOptions({ breakLength: 80 }, create()),
+  ]);
+  const serialized = (await session.send.mock.results.at(-2)!.value) as {
+    result: { value: string };
+  };
+  expect(serialized.result.value.length).toBeLessThan(1000);
 });
 
 test('installs the serializer once for each JavaScript context of the app', async () => {
