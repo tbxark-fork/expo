@@ -27,9 +27,7 @@ import {
   type PackageClass,
   type ScannedPackageClasses,
 } from './moduleScanner';
-
-const APPLE_PROPERTIES_FILE = 'Podfile.properties.json';
-const APPLE_EXTRA_BUILD_DEPS_KEY = 'apple.extraPods';
+import { APPLE_PROPERTIES_FILE, readExtraPods, readPodfileProperties } from './podfileProperties';
 
 interface AppleConfigurationOutput {
   buildFromSource: string[];
@@ -55,13 +53,29 @@ async function findPodspecFiles(revision: PackageRevision): Promise<string[]> {
 
 export function getSwiftModuleNames(
   pods: ModuleIosPodspecInfo[],
-  swiftModuleNames: string[] | undefined
+  swiftModuleNames: string[] | undefined,
+  swiftModuleNamesByPod: ReadonlyMap<string, string> = new Map()
 ): string[] {
-  if (swiftModuleNames && swiftModuleNames.length) {
+  const hasPodModuleNames = pods.some((pod) => swiftModuleNamesByPod.has(pod.podName));
+  if (swiftModuleNames && swiftModuleNames.length && !hasPodModuleNames) {
     return swiftModuleNames;
   }
-  // by default, non-alphanumeric characters in the pod name are replaced by _ in the module name
-  return pods.map((pod) => pod.podName.replace(/[^a-zA-Z0-9]/g, '_'));
+  return pods.map((pod) => {
+    const givenName = swiftModuleNamesByPod.get(pod.podName);
+    if (givenName != null) {
+      return swiftPMModuleName(givenName);
+    }
+    // by default, non-alphanumeric characters in the pod name are replaced by _ in the module name
+    return pod.podName.replace(/[^a-zA-Z0-9]/g, '_');
+  });
+}
+
+/**
+ * The name of the Swift module SwiftPM builds for a target: every character that can't be in an
+ * identifier becomes `_`, and so does a leading digit, so `3DKit` builds as `_DKit`.
+ */
+function swiftPMModuleName(targetName: string): string {
+  return targetName.replace(/[^\p{L}\p{Nd}_]/gu, '_').replace(/^\p{Nd}/u, '_');
 }
 
 /**
@@ -184,6 +198,7 @@ export async function resolveModuleAsync(
   extraOutput: {
     flags?: Record<string, any>;
     scannedModules?: ScannedPackageClasses | null;
+    swiftModuleNamesByPod?: ReadonlyMap<string, string>;
   }
 ): Promise<ModuleDescriptorIos | null> {
   const podspecFiles = await findPodspecFiles(revision);
@@ -196,7 +211,12 @@ export async function resolveModuleAsync(
     podspecDir: path.dirname(path.join(revision.path, podspecFile)),
   }));
 
-  const swiftModuleNames = getSwiftModuleNames(pods, revision.config?.appleSwiftModuleNames());
+  const configSwiftModuleNames = revision.config?.appleSwiftModuleNames() ?? [];
+  const swiftModuleNames = getSwiftModuleNames(
+    pods,
+    configSwiftModuleNames,
+    extraOutput.swiftModuleNamesByPod
+  );
   const coreFeatures = revision.config?.coreFeatures() ?? [];
 
   const configModules =
@@ -207,7 +227,8 @@ export async function resolveModuleAsync(
   const qualify = await createClassNameQualifierAsync(
     pods,
     swiftModuleNames,
-    !revision.config?.appleSwiftModuleNames().length
+    !configSwiftModuleNames.length ||
+      pods.some((pod) => extraOutput.swiftModuleNamesByPod?.has(pod.podName))
   );
   const qualifyScanned = ({ name, file }: PackageClass) => qualify(name, file);
 
@@ -260,19 +281,12 @@ export async function resolveModuleAsync(
 }
 
 export async function resolveExtraBuildDependenciesAsync(
-  projectNativeRoot: string
+  projectNativeRoot: string,
+  { strict = false }: { strict?: boolean } = {}
 ): Promise<ExtraDependencies | null> {
-  const propsFile = path.join(projectNativeRoot, APPLE_PROPERTIES_FILE);
-  try {
-    const contents = await fs.promises.readFile(propsFile, 'utf8');
-    const podfileJson = JSON.parse(contents);
-    if (podfileJson[APPLE_EXTRA_BUILD_DEPS_KEY]) {
-      // expo-build-properties would serialize the extraPods as JSON string, we should parse it again.
-      const extraPods = JSON.parse(podfileJson[APPLE_EXTRA_BUILD_DEPS_KEY]);
-      return extraPods;
-    }
-  } catch {}
-  return null;
+  const propertiesPath = path.join(projectNativeRoot, APPLE_PROPERTIES_FILE);
+  const properties = readPodfileProperties(propertiesPath, { strict });
+  return readExtraPods(properties, { strict, propertiesPath });
 }
 
 interface GenerateModulesProviderParams {
@@ -295,7 +309,17 @@ export async function coreSupportsPackagesAsync(
   if (!corePath) {
     return false;
   }
-  return !!(await fileExistsAsync(path.join(corePath, 'ios', 'Core', 'ExpoPackage.swift')));
+  // A core from before the per-target folder layout keeps the file in `ios/Core`.
+  const candidates = [
+    path.join(corePath, 'ios', 'ExpoModulesCore', 'Core', 'ExpoPackage.swift'),
+    path.join(corePath, 'ios', 'Core', 'ExpoPackage.swift'),
+  ];
+  for (const candidate of candidates) {
+    if (await fileExistsAsync(candidate)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
