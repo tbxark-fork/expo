@@ -2,6 +2,7 @@ import spawnAsync from '@expo/spawn-async';
 import fs from 'fs';
 import path from 'path';
 
+import { createTempFilePath } from '../../utils/createTempPath';
 import { CommandError } from '../../utils/errors';
 import type { BuildProps } from './resolveOptions';
 
@@ -23,11 +24,23 @@ export async function buildAsync(
   props: Pick<BuildProps, 'variant' | 'outputType'>
 ): Promise<void> {
   const androidProjectRoot = path.join(projectRoot, 'android');
+  const failurePath = createTempFilePath('build-failure.txt');
   try {
     await spawnAsync(
       path.join(androidProjectRoot, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew'),
-      getGradleArgs(props),
-      { cwd: androidProjectRoot, stdio: 'inherit' }
+      [
+        ...getGradleArgs(props),
+        '-I',
+        path.join(
+          require.resolve('@expo/cli/package.json'),
+          '../static/compile/build-failure.init.gradle'
+        ),
+      ],
+      {
+        cwd: androidProjectRoot,
+        stdio: 'inherit',
+        env: { ...process.env, EXPO_COMPILE_BUILD_FAILURE_PATH: failurePath },
+      }
     );
   } catch (error: any) {
     if (error.signal) {
@@ -40,9 +53,27 @@ export async function buildAsync(
         `Failed to build Android project. Could not run "gradlew" (${error.code}).`
       );
     }
-    throw new CommandError(
-      `Failed to build Android project. "gradlew" exited with error code ${error.status}.`
+    const setupError = process.env.JAVA_HOME
+      ? null
+      : await spawnAsync('java', ['-version']).then(
+          () => null,
+          (versionError) => versionError
+        );
+    if (setupError) {
+      const reason = setupError.stderr.trim();
+      throw new CommandError(
+        `Failed to build Android project. Java isn't set up to run Gradle${reason ? `: ${reason}` : '.'}\nInstall JDK 17 or later (Android Studio includes one) and set JAVA_HOME to it.`
+      );
+    }
+    const buildFailure = await fs.promises.readFile(failurePath, 'utf8').then(
+      (failure) => `\n${failure.trim()}`,
+      () => ''
     );
+    throw new CommandError(
+      `Failed to build Android project. "gradlew" exited with error code ${error.status}.${buildFailure}`
+    );
+  } finally {
+    await fs.promises.rm(path.dirname(failurePath), { recursive: true, force: true });
   }
 }
 

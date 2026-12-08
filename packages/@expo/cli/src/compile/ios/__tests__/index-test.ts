@@ -105,6 +105,9 @@ it('builds the app for the simulator', async () => {
       '-hideShellScriptEnvironment',
       'COCOAPODS_PARALLEL_CODE_SIGN=true',
       'COMPILER_INDEX_STORE_ENABLE=NO',
+      'ARCHS=$(NATIVE_ARCH)',
+      '-resultBundlePath',
+      expect.stringMatching(/build\.xcresult$/),
     ],
     { stdio: 'inherit', env: expect.objectContaining({ RCT_NO_LAUNCH_PACKAGER: 'true' }) }
   );
@@ -141,12 +144,13 @@ it('reports working while building and done after', async () => {
   try {
     await expoCompileIos(['--dev']);
 
+    const id = /:id=(\d+)/.exec(String(write.mock.calls[0]?.[0]))?.[1];
     expect(writesWhileBuilding).toEqual([
-      ['\x1b]7501;state=working:app=expo:msg=QnVpbGRpbmcgaU9TIGFwcA==:id=2\x1b\\'],
+      [`\x1b]7501;state=working:app=expo:msg=QnVpbGRpbmcgaU9TIGFwcA==:id=${id}\x1b\\`],
     ]);
     expect(write.mock.calls).toEqual([
-      ['\x1b]7501;state=working:app=expo:msg=QnVpbGRpbmcgaU9TIGFwcA==:id=2\x1b\\'],
-      ['\x1b]7501;state=clear:id=2\x1b\\'],
+      [`\x1b]7501;state=working:app=expo:msg=QnVpbGRpbmcgaU9TIGFwcA==:id=${id}\x1b\\`],
+      [`\x1b]7501;state=clear:id=${id}\x1b\\`],
       ['\x1b]7501;state=done:app=expo:msg=QnVpbGQgY29tcGxldGU=\x1b\\'],
     ]);
   } finally {
@@ -156,6 +160,7 @@ it('reports working while building and done after', async () => {
 });
 
 it('copies the app to the output directory', async () => {
+  vol.mkdirSync('/app/build');
   await expoCompileIos(['--dev', '--output-dir', 'build']);
 
   expect(removeAsync).toHaveBeenCalledWith('/app/build/ReactNativeProject.app');
@@ -212,8 +217,8 @@ it('reports a failed build', async () => {
   jest
     .mocked(spawnAsync)
     .mockImplementation(
-      (command) =>
-        (command === 'xcodebuild'
+      (command, args) =>
+        (command === 'xcodebuild' && !args?.includes('-version')
           ? Promise.reject(Object.assign(new Error(), { status: 65 }))
           : Promise.resolve({ stdout: '' })) as any
     );
@@ -230,6 +235,146 @@ it('reports a failed build', async () => {
     error: expect.objectContaining({ message: expect.stringContaining('error code 65') }),
   });
   expect(Log.log).not.toHaveBeenCalledWith(expect.stringContaining('Build complete'));
+});
+
+it('reports the errors from the build', async () => {
+  const buildResults = {
+    errors: [
+      {
+        message: "Cannot convert value of type 'String' to specified type 'Int'",
+        sourceURL:
+          'file:///app/ios/ReactNativeProject/AppDelegate.swift#EndingColumnNumber=28&EndingLineNumber=16&StartingColumnNumber=28&StartingLineNumber=16',
+      },
+      {
+        message: 'Undefined symbol: _missingFunction',
+        sourceURL:
+          'file:///app/ios/ReactNativeProject.xcodeproj#Timestamp=817937618.3082629&XcodeLocation=%7B%22Selection%22:%7B%22Targets%22:%5B%22ReactNativeProject%22%5D%7D%7D',
+      },
+      {
+        message:
+          "The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.",
+      },
+    ],
+  };
+  jest.mocked(spawnAsync).mockImplementation(
+    (command, args) =>
+      (command === 'xcodebuild' && !args?.includes('-version')
+        ? Promise.reject(Object.assign(new Error(), { status: 65 }))
+        : Promise.resolve({
+            stdout: command === 'xcrun' ? JSON.stringify(buildResults) : '',
+          })) as any
+  );
+
+  await expect(expoCompileIos(['--dev'])).rejects.toThrow(/EXIT_CALLED/);
+
+  expect(Log.exit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: `Failed to build iOS project. "xcodebuild" exited with error code 65.\n/app/ios/ReactNativeProject/AppDelegate.swift:17:29: Cannot convert value of type 'String' to specified type 'Int'\n/app/ios/ReactNativeProject.xcodeproj: Undefined symbol: _missingFunction\nThe sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.`,
+    })
+  );
+});
+
+it('names the build script that failed first', async () => {
+  const message = 'Command PhaseScriptExecution failed with a nonzero exit code';
+  const failedScript = (title: string, startTime: number, duration: number, output: string[]) => ({
+    title,
+    startTime,
+    duration,
+    result: 'failed',
+    messages: [
+      ...output.map((line) => ({ type: 'notice', title: line })),
+      { type: 'error', title: message },
+    ],
+  });
+  const buildLog = {
+    title: 'Building workspace ReactNativeProject with scheme ReactNativeProject',
+    result: 'failed',
+    subsections: [
+      { title: 'Compile AppDelegate.swift', result: 'succeeded' },
+      failedScript("Run custom shell script '[CP] Copy XCFrameworks'", 0.125, 0.038, [
+        'Selected xcframework slice ios-arm64_x86_64-simulator',
+      ]),
+      failedScript(
+        "Run custom shell script '[CP-User] Generate app.config for prebuilt Constants.manifest'",
+        0.091,
+        0.071,
+        [
+          'Node found at: /usr/local/bin/node',
+          '/app/node_modules/@expo/json-file/build/JsonFile.js:229',
+          "            throw new _JsonFileError.default(`Error parsing JSON: ${json}`, e, 'EJSONPARSE', fileName);",
+          '                  ^',
+          '',
+          'JsonFileError: Error parsing JSON: {',
+          '  "expo": {',
+          '    "name": "ReactNativeProject"',
+          '  }',
+          '',
+          '├─ File: /app/app.json',
+          '└─ Cause: SyntaxError: JSON5: invalid end of input at 5:1',
+          '\u001b[90m  3 |\u001b[39m   }',
+          '  4 | }',
+          '> 5 |',
+          '    | ^',
+          '    at parseJsonString (/app/node_modules/@expo/json-file/build/JsonFile.js:229:19)',
+          '    at JsonFile.read (/app/node_modules/@expo/json-file/build/JsonFile.js:192:12)',
+          '',
+          'Node.js v24.22.2',
+        ]
+      ),
+    ],
+  };
+  jest.mocked(spawnAsync).mockImplementation(
+    (command, args) =>
+      (command === 'xcodebuild' && !args?.includes('-version')
+        ? Promise.reject(Object.assign(new Error(), { status: 65 }))
+        : Promise.resolve({
+            stdout:
+              command !== 'xcrun'
+                ? ''
+                : JSON.stringify(args?.includes('log') ? buildLog : { errors: [{ message }] }),
+          })) as any
+  );
+
+  await expect(expoCompileIos(['--dev'])).rejects.toThrow(/EXIT_CALLED/);
+
+  expect(Log.exit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: [
+        'Failed to build iOS project. "xcodebuild" exited with error code 65.',
+        `Run custom shell script '[CP-User] Generate app.config for prebuilt Constants.manifest': ${message}`,
+        'JsonFileError: Error parsing JSON: {',
+        '…',
+        '  }',
+        '├─ File: /app/app.json',
+        '└─ Cause: SyntaxError: JSON5: invalid end of input at 5:1',
+        '  3 |   }',
+        '  4 | }',
+        '> 5 |',
+        '    | ^',
+      ].join('\n'),
+    })
+  );
+});
+
+it(`reports when Xcode isn't set up`, async () => {
+  const stderr =
+    "xcode-select: error: tool 'xcodebuild' requires Xcode, but active developer directory '/Library/Developer/CommandLineTools' is a command line tools instance";
+  jest
+    .mocked(spawnAsync)
+    .mockImplementation(
+      (command) =>
+        (command === 'xcodebuild'
+          ? Promise.reject(Object.assign(new Error(), { status: 1, stderr }))
+          : Promise.resolve({ stdout: '' })) as any
+    );
+
+  await expect(expoCompileIos(['--dev'])).rejects.toThrow(/EXIT_CALLED/);
+
+  expect(Log.exit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: `Failed to build iOS project. Xcode isn't set up: ${stderr}\nFix the problem above. If Xcode is installed but not selected, run \`sudo xcode-select --switch /Applications/Xcode.app\` or set DEVELOPER_DIR to it.`,
+    })
+  );
 });
 
 it('reports when xcodebuild cannot start', async () => {
