@@ -405,7 +405,6 @@ module.exports = {
           { name: 'isActivated', argumentsCount: 0, key: 'isActivated' },
         ],
         ExpoLinearGradient: [],
-        ExpoLivePhoto: [],
         ExpoLocalAuthentication: [
           { name: 'authenticateAsync', argumentsCount: 1, key: 'authenticateAsync' },
           { name: 'getEnrolledLevelAsync', argumentsCount: 0, key: 'getEnrolledLevelAsync' },
@@ -711,6 +710,7 @@ module.exports = {
           { name: 'dispatchEvents', argumentsCount: 0, key: 'dispatchEvents' },
           { name: 'getIntegrations', argumentsCount: 0, key: 'getIntegrations' },
           { name: 'setBundleDefaults', argumentsCount: 1, key: 'setBundleDefaults' },
+          { name: 'setConsent', argumentsCount: 1, key: 'setConsent' },
         ],
         ExpoPrint: [
           { name: 'print', argumentsCount: 1, key: 'print' },
@@ -1297,7 +1297,6 @@ module.exports = {
           addListener: { type: 'function' },
           removeListeners: { type: 'function' },
         },
-        ExpoLivePhoto: { addListener: { type: 'function' }, removeListeners: { type: 'function' } },
         ExpoLocalAuthentication: {
           addListener: { type: 'function' },
           authenticateAsync: { type: 'function' },
@@ -1532,6 +1531,7 @@ module.exports = {
           getIntegrations: { type: 'function' },
           removeListeners: { type: 'function' },
           setBundleDefaults: { type: 'function' },
+          setConsent: { type: 'function' },
         },
         ExpoPrint: {
           addListener: { type: 'function' },
@@ -1852,9 +1852,6 @@ module.exports = {
           ],
         },
         ExpoLinearGradient: { propNames: ['colors', 'endPoint', 'locations', 'startPoint'] },
-        ExpoLivePhoto: {
-          propNames: ['contentFit', 'isMuted', 'source', 'useDefaultGestureRecognizer'],
-        },
         ExpoRouterNativeLinkPreview: {
           propNames: [
             'accessibilityHint',
