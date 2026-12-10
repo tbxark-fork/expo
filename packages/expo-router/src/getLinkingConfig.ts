@@ -4,8 +4,9 @@ import * as Linking from 'expo-linking';
 import type { RouteNode } from './Route';
 import { INTERNAL_SLOT_NAME, NOT_FOUND_ROUTE_NAME, SITEMAP_ROUTE_NAME } from './constants';
 import type { State } from './fork/getPathFromState';
+import { stripBaseUrl } from './fork/getStateFromPath-forks';
 import { getReactNavigationConfig } from './getReactNavigationConfig';
-import { resolveIncomingRedirect } from './getRoutesRedirects';
+import { applyPageRewrites, resolveIncomingRedirect } from './getRoutesRedirects';
 import type { StoreRedirects } from './global-state/types';
 import { getInitialURL, getPathFromState, getStateFromPath, subscribe } from './link/linking';
 import type { LinkingOptions } from './react-navigation/native';
@@ -49,6 +50,10 @@ export type ExpoLinkingOptions<T extends object = Record<string, unknown>> = Lin
   getPathFromState: typeof getPathFromState;
   getStateFromPath: typeof getStateFromPath;
   openInitialExternalRedirect: () => void;
+  /** Web only: the initial URL when a server rewrite changed it, so the address bar can keep it. */
+  initialRewriteSource?: string;
+  /** Web only: the path the server renders for a page request, when a rewrite changes it. */
+  rewritePagePath?: (url: string) => string | undefined;
 };
 
 export type LinkingConfigOptions = {
@@ -56,6 +61,8 @@ export type LinkingConfigOptions = {
   serverUrl?: string;
   getInitialURL?: typeof getInitialURL;
   redirects?: StoreRedirects[];
+  /** Rewrites that the server applies to page requests. Only web page URLs use them. */
+  pageRewrites?: StoreRedirects[];
 };
 
 interface RouterOptions {
@@ -71,6 +78,7 @@ export function getLinkingConfig(
     metaOnly = true,
     serverUrl,
     redirects,
+    pageRewrites,
     skipGenerated,
     sitemap,
     notFound,
@@ -112,6 +120,15 @@ export function getLinkingConfig(
     return checkRewrittenPath(href);
   }
 
+  // The server renders the rewrite destination for a page request, so the app must render it too.
+  function rewritePagePath(url: string) {
+    const path = stripBaseUrl(url);
+    const href = applyPageRewrites(path, pageRewrites ?? []);
+    return href === path ? undefined : href;
+  }
+  const initialRewrite =
+    Platform.OS === 'web' && serverUrl !== undefined ? rewritePagePath(serverUrl) : undefined;
+
   function checkRewrittenPath(path: string | null | undefined) {
     const href = resolveIncomingRedirect(path, redirects, true);
     return stageInitialExternalRedirect(href) ? '/' : href;
@@ -135,7 +152,7 @@ export function getLinkingConfig(
       // Therefore we memoize the result.
       if (!hasCachedInitialUrl) {
         if (Platform.OS === 'web') {
-          initialUrl = serverUrl ?? getInitialURL();
+          initialUrl = initialRewrite ?? serverUrl ?? getInitialURL();
         } else {
           initialUrl = serverUrl ?? getInitialURL();
 
@@ -149,6 +166,8 @@ export function getLinkingConfig(
       }
       return initialUrl;
     },
+    initialRewriteSource: initialRewrite === undefined ? undefined : serverUrl,
+    rewritePagePath: Platform.OS === 'web' ? rewritePagePath : undefined,
     openInitialExternalRedirect() {
       if (initialExternalHref) {
         const href = initialExternalHref;

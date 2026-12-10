@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import type { ExpoLinkingOptions, LinkingConfigOptions } from '../getLinkingConfig';
 import { getLinkingConfig } from '../getLinkingConfig';
 import { getRoutes } from '../getRoutes';
+import type { RewriteConfig } from '../getRoutesCore';
 import { getRedirectSourceRegex } from '../getRoutesRedirects';
 import type { RequireContext } from '../types';
 import { getQualifiedRouteComponent } from '../useScreens';
@@ -45,12 +46,19 @@ export function useRouterConfig(
         ];
       });
 
+    // The server applies only the rewrites that match a page request.
+    const rewrites: RewriteConfig[] = config?.rewrites ?? [];
+    const pageRewrites: StoreRedirects[] = rewrites
+      .filter((rewrite) => !rewrite.methods || rewrite.methods.includes('GET'))
+      .map((rewrite) => [getRedirectSourceRegex(rewrite.source), rewrite, false]);
+
     if (routeNode) {
       // We have routes, so get the linking config and the root component
       linking = getLinkingConfig(routeNode, context, {
         metaOnly: linkingConfigOptions.metaOnly,
         serverUrl,
         redirects,
+        pageRewrites,
         skipGenerated: config?.skipGenerated ?? false,
         sitemap: config?.sitemap ?? true,
         notFound: config?.notFound ?? true,
