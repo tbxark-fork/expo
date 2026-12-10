@@ -91,6 +91,7 @@ const {
   makeTempDir,
   metadataEntry,
   printed,
+  printedWarnings,
   releaseStubMarker,
   removeTempDirs,
   rerunSpmUpdate,
@@ -124,6 +125,15 @@ function pureSwiftModule(root, podName, podspec) {
   fs.mkdirSync(podspecDir, { recursive: true });
   fs.writeFileSync(path.join(root, 'package.json'), '{"name":"module"}');
   fs.writeFileSync(path.join(podspecDir, 'A.swift'), '// swift\n');
+  fs.writeFileSync(path.join(podspecDir, `${podName}.podspec`), podspec);
+  return podspecDir;
+}
+
+/** A module whose ios directory holds only its podspec, as expo-dev-client's does. */
+function umbrellaModule(root, podName, podspec) {
+  const podspecDir = path.join(root, 'ios');
+  fs.mkdirSync(podspecDir, { recursive: true });
+  fs.writeFileSync(path.join(root, 'package.json'), '{"name":"module"}');
   fs.writeFileSync(path.join(podspecDir, `${podName}.podspec`), podspec);
   return podspecDir;
 }
@@ -215,15 +225,18 @@ function restoreModuleMocks() {
   }));
 }
 
-// The plugin reads EXPO_USE_PRECOMPILED_MODULES, so a value exported in the shell must not
-// decide what a test sees.
-const shellPrecompiledModules = process.env.EXPO_USE_PRECOMPILED_MODULES;
+// The plugin reads these variables, so a value exported in the shell must not decide what a test
+// sees.
+const pluginEnvNames = ['EXPO_USE_PRECOMPILED_MODULES', 'EXPO_IMAGE_DISABLE_LIBDAV1D'];
+const shellPluginEnv = Object.fromEntries(pluginEnvNames.map((name) => [name, process.env[name]]));
 beforeEach(() => {
-  delete process.env.EXPO_USE_PRECOMPILED_MODULES;
+  for (const name of pluginEnvNames) delete process.env[name];
 });
 afterAll(() => {
-  if (shellPrecompiledModules == null) delete process.env.EXPO_USE_PRECOMPILED_MODULES;
-  else process.env.EXPO_USE_PRECOMPILED_MODULES = shellPrecompiledModules;
+  for (const name of pluginEnvNames) {
+    if (shellPluginEnv[name] == null) delete process.env[name];
+    else process.env[name] = shellPluginEnv[name];
+  }
 });
 
 const barcodeGate = {
@@ -253,7 +266,7 @@ function withPodfileProperties(tmp, properties) {
 
 /** The warnings naming modules a buildFromSource pattern matched that were linked precompiled. */
 const fallbackWarnings = (logs) =>
-  logs.warn.mock.calls.map(([text]) => text).filter((text) => text.includes('buildFromSource'));
+  printedWarnings(logs.warn).filter((text) => text.includes('buildFromSource'));
 
 const coreFallback = (entry) => ({
   podName: 'ExpoModulesCore',
@@ -399,11 +412,64 @@ describe('the expo-updates script phase', () => {
   });
 });
 
+describe('the @expo/log-box script phases', () => {
+  captureConsole({ each: true });
+  const savedEnv = process.env.EXPO_UNSTABLE_LOG_BOX;
+
+  afterEach(() => {
+    if (savedEnv === undefined) delete process.env.EXPO_UNSTABLE_LOG_BOX;
+    else process.env.EXPO_UNSTABLE_LOG_BOX = savedEnv;
+    restoreModuleMocks();
+  });
+
+  /** The ids of the @expo/log-box phases a sync emits, with `.bundle-on-demand` in its root or not. */
+  function logBoxPhaseIds({ unstableLogBox, bundleOnDemand = false }) {
+    if (unstableLogBox == null) delete process.env.EXPO_UNSTABLE_LOG_BOX;
+    else process.env.EXPO_UNSTABLE_LOG_BOX = unstableLogBox;
+    const tmp = makeTempDir('expo-spm-log-box-phases-');
+    const logBoxRoot = path.join(tmp, '@expo', 'log-box');
+    const listed = [
+      ['expo-modules-core', 'ExpoModulesCore'],
+      ['@expo/log-box', 'ExpoLogBox'],
+    ].map(([packageName, podName]) => [
+      packageName,
+      [
+        [
+          podName,
+          pureSwiftModule(
+            packageName === '@expo/log-box' ? logBoxRoot : path.join(tmp, packageName),
+            podName,
+            spec()
+          ),
+        ],
+      ],
+    ]);
+    if (bundleOnDemand) fs.writeFileSync(path.join(logBoxRoot, '.bundle-on-demand'), '');
+    resolveExpoModules.mockReturnValue(modulesOf(listed));
+    withPodfileProperties(tmp, null);
+    providerWrittenTo(path.join(tmp, 'out'));
+    return runPlugin(tmp)
+      .scriptPhases.map((phase) => phase.id)
+      .filter((id) => id.startsWith('expo-log-box.'));
+  }
+
+  it('adds them when EXPO_UNSTABLE_LOG_BOX is on, the bundle phase only for a root with .bundle-on-demand', () => {
+    expect(logBoxPhaseIds({ unstableLogBox: 'true' })).toEqual(['expo-log-box.resources']);
+    expect(logBoxPhaseIds({ unstableLogBox: '1', bundleOnDemand: true })).toEqual([
+      'expo-log-box.bundle',
+      'expo-log-box.resources',
+    ]);
+    expect(logBoxPhaseIds({ unstableLogBox: undefined, bundleOnDemand: true })).toEqual([]);
+    expect(logBoxPhaseIds({ unstableLogBox: '0', bundleOnDemand: true })).toEqual([]);
+  });
+});
+
 describe('the module registry', () => {
   const logs = captureConsole({ each: true });
   let tmp;
   let outDir;
   let appIosDir;
+  let core;
 
   const run = () => runPlugin(tmp);
 
@@ -420,7 +486,7 @@ describe('the module registry', () => {
     appIosDir = path.join(tmp, 'app', 'ios');
     // ExpoModulesCore is the only pod the framework resolver mock covers, so it
     // is emitted as precompiled and nothing is left unsupported.
-    const core = pureSwiftModule(path.join(tmp, 'expo-modules-core'), 'ExpoModulesCore', spec());
+    core = pureSwiftModule(path.join(tmp, 'expo-modules-core'), 'ExpoModulesCore', spec());
     resolveExpoModules.mockReturnValue(modulesOf([coreAt(core)]));
     generateModulesProvider.mockReset();
     generateModulesProvider.mockImplementation(writesProvider('ExpoModulesCore.self\n'));
@@ -440,7 +506,7 @@ describe('the module registry', () => {
     });
     const result = run();
 
-    expect(resolveAppTarget).toHaveBeenCalledWith(appIosDir);
+    expect(resolveAppTarget).toHaveBeenCalledWith(appIosDir, expect.anything());
     expect(generateModulesProvider).toHaveBeenCalledWith(
       expect.objectContaining({
         appRoot: path.dirname(appIosDir),
@@ -568,6 +634,40 @@ describe('the module registry', () => {
 
     expect(run).not.toThrow();
     expect(printed(logs.warn)).toContain('ExpoModulesProvider.swift is EMPTY');
+  });
+
+  it('prints every warning of a sync in one block', () => {
+    generateModulesProvider.mockImplementation(writesProvider('// no modules\n'));
+    run();
+
+    expect(logs.warn).toHaveBeenCalledTimes(1);
+    const [block] = logs.warn.mock.calls[0];
+    expect(block).toContain('do not link React');
+    expect(block).toContain('ExpoModulesProvider.swift is EMPTY');
+  });
+
+  it('says what to do next when React Native passes no React dependency', () => {
+    generateModulesProvider.mockImplementation(writesProvider('// no modules\n'));
+    run();
+
+    const [block] = logs.warn.mock.calls[0];
+    const reactLine = block.split('\n').find((line) => line.includes('do not link React'));
+    expect(reactLine).toContain('Update React Native');
+  });
+
+  it('prints the warnings of a sync that fails', () => {
+    resolveExpoModules.mockReturnValue(
+      modulesOf([coreAt(core)], [{ name: 'MyLocalPod', path: '../vendor/MyLocalPod' }])
+    );
+    generateModulesProvider.mockImplementation(() => {
+      throw new Error('expo-modules-autolinking exited with code 1');
+    });
+
+    expect(run).toThrow(/Generating ExpoModulesProvider\.swift/);
+    expect(logs.warn).toHaveBeenCalledTimes(1);
+    const [block] = logs.warn.mock.calls[0];
+    expect(block).toContain('do not link React');
+    expect(block).toContain('MyLocalPod');
   });
 });
 
@@ -804,6 +904,45 @@ describe('the source-emit pass', () => {
     );
     expect(out).toContain('"-Xfrontend", "-load-plugin-executable", "-Xfrontend"');
     expect(out).toMatch(/expo-modules-macros\/apple\/ExpoModulesMacros#ExpoModulesMacros/);
+  });
+});
+
+// expo-dev-client is the case: its podspec only depends on modules autolinked on their own.
+describe('a module whose ios directory holds only its podspec', () => {
+  const logs = captureConsole();
+  let outDir;
+  let result;
+  let thrown;
+
+  beforeAll(() => {
+    const tmp = makeTempDir('expo-spm-umbrella-');
+    outDir = path.join(tmp, 'out');
+    const core = pureSwiftModule(path.join(tmp, 'expo-modules-core'), 'ExpoModulesCore', spec());
+    const umbrella = umbrellaModule(path.join(tmp, 'expo-dev-client'), 'expo-dev-client', spec());
+    resolveExpoModules.mockReturnValue(
+      modulesOf([coreAt(core), ['expo-dev-client', [['expo-dev-client', umbrella]]]])
+    );
+    providerWrittenTo(outDir);
+    thrown = thrownBy(() => {
+      result = runPlugin(tmp);
+    });
+  });
+
+  afterAll(restoreModuleMocks);
+
+  it('links nothing for it and reports nothing about it', () => {
+    expect(thrown).toBeNull();
+    expect(
+      fs.existsSync(path.join(outDir, 'expo', 'expo-source', 'expo-dev-client', 'Package.swift'))
+    ).toBe(false);
+    expect(result.productDependencies.map((dep) => dep.name)).not.toContain('expo-dev-client');
+    expect(printed(logs.error)).not.toContain('expo-dev-client');
+    expect(printed(logs.warn)).not.toContain('expo-dev-client');
+  });
+
+  it('lists it as having nothing to compile', () => {
+    expect(printed(logs.log)).toContain('nothing to compile (1): expo-dev-client');
+    expect(printed(logs.log)).toContain('not supported (0): —');
   });
 });
 
@@ -1095,6 +1234,19 @@ describe('the SwiftPM packages a precompiled module links under Podfile properti
       expect(consumer.spmDependencyVariants ?? {}).toEqual({});
     }
   });
+
+  it.each(['1', 'true'])(
+    'leaves out libdav1d when EXPO_IMAGE_DISABLE_LIBDAV1D is "%s" and there is no key',
+    (value) => {
+      process.env.EXPO_IMAGE_DISABLE_LIBDAV1D = value;
+      expect(imageConsumer(null)).toEqual(
+        expect.objectContaining({
+          spmDependencies: ['SDWebImage', 'libavif'],
+          spmDependencyVariants: { libavif: { name: 'core', podfileProperty: DISABLE_LIBDAV1D } },
+        })
+      );
+    }
+  );
 
   it('names the linked packages that declare variants, whichever variant is selected', () => {
     for (const properties of [null, libdav1dDisabled]) {
@@ -1745,13 +1897,12 @@ describe('a module with a checked-in manifest', () => {
 
   describe('CocoaPods-only settings', () => {
     const podfileOnlyWarnings = () =>
-      logs.warn.mock.calls.map(([text]) => text).filter((text) => text.includes('CocoaPods-only'));
+      printedWarnings(logs.warn).filter((text) => text.includes('CocoaPods-only'));
     const envNames = [
       'USE_FRAMEWORKS',
       'USE_CCACHE',
       'EXPO_USE_COMMUNITY_AUTOLINKING',
       'EXPO_USE_SOURCE',
-      'EXPO_IMAGE_DISABLE_LIBDAV1D',
     ];
     const savedEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
 
@@ -1782,6 +1933,12 @@ describe('a module with a checked-in manifest', () => {
           'react-native-google-maps pod (ios/Podfile, added for react-native-maps)',
         ]),
       ]);
+    });
+
+    it('does not warn about EXPO_IMAGE_DISABLE_LIBDAV1D, which the plugin reads', () => {
+      process.env.EXPO_IMAGE_DISABLE_LIBDAV1D = '1';
+      sync({ onCoreHeaders: true, precompiled: true });
+      expect(podfileOnlyWarnings()).toEqual([]);
     });
 
     it('warns about the autolinking flags the resolved modules carry', () => {
@@ -1997,7 +2154,7 @@ describe('expo-sqlite when expo.sqlite.useSQLCipher is "true"', () => {
     expect(
       files['Sources/ExpoSQLiteConfigC/include/ExpoSQLiteConfig/ExpoSQLiteConfig.h']
     ).toContain('#define EXPO_SQLITE_USE_SQLCIPHER 1\n');
-    const flagWarnings = logs.warn.mock.calls.filter(([message]) => message.includes('`-O2`'));
+    const flagWarnings = printedWarnings(logs.warn).filter((message) => message.includes('`-O2`'));
     expect(flagWarnings).toHaveLength(1);
   });
 
@@ -2086,9 +2243,9 @@ describe('precompiled expo-sqlite when expo.sqlite.withSQLiteVecExtension is "tr
     );
 
     expect(thrown).toBeNull();
-    const vecWarnings = logs.warn.mock.calls
-      .map(([message]) => String(message))
-      .filter((message) => message.includes('expo.sqlite.withSQLiteVecExtension'));
+    const vecWarnings = printedWarnings(logs.warn).filter((message) =>
+      message.includes('expo.sqlite.withSQLiteVecExtension')
+    );
     expect(vecWarnings).toHaveLength(1);
     expect(vecWarnings[0]).toContain(
       'expo-sqlite is linked as a precompiled artifact, which does not link sqlite-vec.'
@@ -3823,6 +3980,48 @@ describe('the pods of expo-modules-core, when every module is to be built from s
   });
 });
 
+// The plugin never builds expo-modules-core from source, so its Package.swift is no way out.
+describe('expo-modules-core with a Package.swift, when only ExpoModulesCore is precompiled', () => {
+  const logs = captureConsole({ each: true });
+
+  afterEach(restoreModuleMocks);
+
+  it('asks for the ExpoModulesWorklets prebuild', () => {
+    const tmp = makeTempDir('expo-spm-core-partial-');
+    const coreRoot = path.join(tmp, 'expo-modules-core');
+    const podspecDir = mixedModule(coreRoot, 'ExpoModulesCore');
+    fs.writeFileSync(path.join(podspecDir, 'ExpoModulesWorklets.podspec'), spec());
+    fs.writeFileSync(path.join(coreRoot, 'Package.swift'), '// swift-tools-version: 6.0\n');
+    resolveExpoModules.mockReturnValue(
+      modulesOf([
+        [
+          'expo-modules-core',
+          [
+            ['ExpoModulesCore', podspecDir],
+            ['ExpoModulesWorklets', podspecDir],
+          ],
+        ],
+      ])
+    );
+    prebuiltMetadata.mockReturnValue({
+      ExpoModulesWorklets: metadataEntry(coreRoot, 'ExpoModulesWorklets'),
+    });
+    resolveFlavoredFramework.mockImplementation(({ frameworkName }) =>
+      frameworkName === 'ExpoModulesCore' ? { id: frameworkName, frameworkName } : null
+    );
+    providerWrittenTo(path.join(tmp, 'out'));
+
+    const thrown = thrownBy(() => runPlugin(tmp));
+
+    expect(thrown?.unsupported).toEqual([
+      expect.objectContaining({ reason: 'prebuild-available', podName: 'ExpoModulesWorklets' }),
+    ]);
+    const report = printed(logs.error);
+    expect(report).toContain('node tools/bin/expotools.js prebuild expo-modules-core');
+    expect(report).not.toContain('precompiled');
+  });
+});
+
 describe('a buildFromSource entry matching ExpoModulesCore', () => {
   const logs = captureConsole({ each: true });
 
@@ -3944,7 +4143,7 @@ describe('where precompiled modules and headers come from', () => {
     EASClient: 'expo-eas-client',
     EXUpdatesInterface: 'expo-updates-interface',
     EXManifests: 'expo-manifests',
-    EXStructuredHeaders: 'expo-structured-headers',
+    ExpoStructuredHeaders: 'expo-structured-headers',
     ExpoFont: 'expo-font',
   };
   const sourceAt = (kind, frameworkName) => ({
@@ -4058,7 +4257,7 @@ describe('where precompiled modules and headers come from', () => {
     expect(thrown).toBeNull();
     expect(result.flavoredFrameworks).toHaveLength(2);
     const warning = printed(logs.warn);
-    expect(warning).toContain('[expo-spm-plugin] WARNING: ExpoFont (expo-font)');
+    expect(warning).toContain('warning: ExpoFont (expo-font)');
     expect(warning).toContain(sourceAt('bundled', 'ExpoFont').dir);
     expect(warning).toContain(sourceAt('env', 'ExpoModulesCore').dir);
     expect(warning).toContain('EXPO_PRECOMPILED_MODULES_PATH');
@@ -4075,7 +4274,7 @@ describe('where precompiled modules and headers come from', () => {
       headers: { ExpoModulesCore: 'env' },
     });
     expect(thrown).toBeNull();
-    expect(printed(logs.warn)).toContain('[expo-spm-plugin] WARNING: ExpoFont (expo-font)');
+    expect(printed(logs.warn)).toContain('warning: ExpoFont (expo-font)');
     expect(emitDirectPackage).toHaveBeenCalled();
   });
 
@@ -4474,7 +4673,7 @@ describe('where precompiled modules and headers come from', () => {
     ['EASClient', ['ExpoModulesCore']],
     ['EXUpdatesInterface', ['ExpoModulesCore']],
     ['EXManifests', ['ExpoModulesCore']],
-    ['EXStructuredHeaders', []],
+    ['ExpoStructuredHeaders', []],
   ])('for a direct module depending only on the %s headers', (productName, dependedProducts) => {
     const standIn = `${productName}Headers`;
     const manifest = JSON.stringify({
@@ -6446,9 +6645,9 @@ describe('a source-emitted module keeping a package whose other product is preco
   afterAll(restoreModuleMocks);
 
   it('warns once, naming the package and its products, and the product named without one', () => {
-    const warnings = logs.warn.mock.calls
-      .map(([text]) => text)
-      .filter((text) => text.includes('from a precompiled framework'));
+    const warnings = printedWarnings(logs.warn).filter((text) =>
+      text.includes('from a precompiled framework')
+    );
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(
       'Expo module "expo-maps-extra" still declares https://github.com/SDWebImage/SDWebImage.git for "SDWebImageMapKit", while "SDWebImage" comes from a precompiled framework.'
@@ -8406,13 +8605,10 @@ describe('a gated pod linked where its autolinkWhen condition is not checked', (
       });
 
       expect(thrown).toBeNull();
-      const companionWarnings = logs.warn.mock.calls
-        .map(([text]) => text)
-        .filter(
-          (text) =>
-            text.includes('ExpoModulesWorkletsAdapter') ||
-            text.includes('ExpoCameraBarcodeScanning')
-        );
+      const companionWarnings = printedWarnings(logs.warn).filter(
+        (text) =>
+          text.includes('ExpoModulesWorkletsAdapter') || text.includes('ExpoCameraBarcodeScanning')
+      );
       expect(companionWarnings).toHaveLength(1);
       expect(companionWarnings[0]).toContain('"ExpoModulesWorkletsAdapter"');
       expect(companionWarnings[0]).toContain('"ExpoCameraBarcodeScanning"');
@@ -8466,11 +8662,17 @@ describe('a gated pod linked where its autolinkWhen condition is not checked', (
       afterEach(restoreModuleMocks);
 
       // expo-modules-core lists ExpoModulesWorklets beside ExpoModulesCore, both precompiled.
-      const runWithAdapter = ({ packages = [], metadata, precompiled = [], ...options } = {}) => {
+      const runWithAdapter = ({
+        packages = [],
+        metadata,
+        precompiled = [],
+        entry = adapterEntry(),
+        ...options
+      } = {}) => {
         const coreRoot = path.join(tmp, 'expo-modules-core');
         fs.writeFileSync(
           path.join(coreRoot, 'spm.config.json'),
-          JSON.stringify({ products: [adapterEntry()] })
+          JSON.stringify({ products: [entry] })
         );
         fs.writeFileSync(path.join(coreRoot, 'ios', 'ExpoModulesWorklets.podspec'), spec());
         modules['expo-modules-core'].pods.push({
@@ -8492,9 +8694,9 @@ describe('a gated pod linked where its autolinkWhen condition is not checked', (
       };
 
       const leftOutWarning = () =>
-        logs.warn.mock.calls
-          .map(([text]) => text)
-          .find((text) => text.includes('"ExpoModulesWorkletsAdapter" is left out of the app'));
+        printedWarnings(logs.warn).find((text) =>
+          text.includes('"ExpoModulesWorkletsAdapter" is left out of the app')
+        );
 
       it('links the product of the package it generates where the app declares RNWorklets', () => {
         const { result, thrown } = runWithAdapter();
@@ -8566,6 +8768,7 @@ describe('a gated pod linked where its autolinkWhen condition is not checked', (
 
       it('is left out with the reason where React Native linked no RNWorklets package', () => {
         fs.rmSync(workletsLibrary(), { recursive: true });
+        fs.mkdirSync(path.join(tmp, 'expo-modules-core', 'ios', 'WorkletsAdapter'));
         emitCompanionPackage.mockImplementation(
           jest.requireActual('../direct').emitCompanionPackage
         );
@@ -8593,6 +8796,34 @@ describe('a gated pod linked where its autolinkWhen condition is not checked', (
           'The plugin could not generate a package for "ExpoModulesWorkletsAdapter": Expo modules built from their own Package.swift compile against ExpoModulesWorkletsHeaders.xcframework, which was not found'
         );
         expect(leftOutWarning()).not.toContain(rerunSpmUpdate);
+      });
+
+      it('is left out with the reason where the plugin cannot generate its entry', () => {
+        const entry = adapterEntry();
+        entry.targets[0].compilerFlags = ['-fno-objc-arc'];
+        const { thrown } = runWithAdapter({ entry });
+
+        expect(thrown).toBeNull();
+        expect(emitCompanionPackage).not.toHaveBeenCalled();
+        expect(leftOutWarning()).toContain(
+          'The plugin could not generate a package for "ExpoModulesWorkletsAdapter": Its target\'s compiler flag "-fno-objc-arc" is not -DNAME or -DNAME=VALUE.'
+        );
+        expect(leftOutWarning()).toContain(
+          'If the app needs "ExpoModulesWorkletsAdapter", build the app with CocoaPods.'
+        );
+      });
+
+      it('is left out with the reason where its target folder is missing', () => {
+        emitCompanionPackage.mockImplementation(
+          jest.requireActual('../direct').emitCompanionPackage
+        );
+        const { thrown } = runWithAdapter();
+
+        expect(thrown).toBeNull();
+        expect(leftOutWarning()).toContain(
+          `The plugin could not generate a package for "ExpoModulesWorkletsAdapter": expo-modules-core has no folder ios/WorkletsAdapter for the ExpoModulesWorkletsAdapter target at ${path.join(tmp, 'expo-modules-core')}.`
+        );
+        expect(fs.existsSync(path.join(tmp, 'out', 'expo', 'direct'))).toBe(false);
       });
 
       it('is left out with the reason where generating its package fails', () => {

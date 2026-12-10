@@ -239,7 +239,7 @@ export default function LegacyRoute() {
 }
 ```
 
-For access control, use a protected route with `redirectTo`:
+For access control, use a protected route:
 
 ```tsx app/_layout.tsx
 import { Stack } from 'expo-router';
@@ -251,7 +251,7 @@ export default function RootLayout() {
 
   return (
     <Stack>
-      <Stack.Protected guard={isSignedIn} redirectTo="/sign-in">
+      <Stack.Protected guard={isSignedIn}>
         <Stack.Screen name="account" />
       </Stack.Protected>
       <Stack.Screen name="sign-in" />
@@ -293,7 +293,7 @@ export default function TabLayout() {
 
 Most apps that use protected routes do not need to make changes. Protected routes remain registered in their navigator in SDK 58. A route whose guard fails renders a redirect instead of being removed from the route tree.
 
-Set `redirectTo` on the navigator's `Protected` component only when you want to control the redirect destination. Without it, Expo Router uses the navigator's accessible anchor or initial route, then its first accessible route.
+Set `redirectTo` on the navigator's `Protected` component only when you want to control the redirect destination. Without it, a navigation to the protected route does nothing. A protected screen that shows falls back to the navigator's accessible anchor or initial route, then its first accessible route.
 
 See [Protected routes](/router/advanced/protected/) for guard patterns.
 

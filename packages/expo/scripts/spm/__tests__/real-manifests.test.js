@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const {
+  HEADERS_STAND_INS,
   dumpModuleManifest,
   emitDirectPackage,
   headersStandInsOf,
@@ -90,7 +91,7 @@ const DIRECT_MANIFESTS = [
       'EXUpdatesInterfaceHeaders',
       'EASClientHeaders',
       'EXManifestsHeaders',
-      'EXStructuredHeadersHeaders',
+      'ExpoStructuredHeadersHeaders',
     ],
   ],
   ['expo-web-browser', 'ExpoWebBrowser', CORE_ONLY],
@@ -284,4 +285,77 @@ describe('the motion-activity companion of the real expo-location', () => {
       Object.fromEntries(coreMotionSources.map((file) => [file, [MOTION_PRODUCT]]))
     );
   }, 60_000);
+});
+
+// @expo/log-box is linked at `direct/@expo/log-box`, so each package path in its manifest must
+// resolve from there to a package the plugin writes.
+it('links the real @expo/log-box with every package its manifest depends on beside it', () => {
+  const tmp = makeTempDir('spm-real-manifest-');
+  const moduleRoot = installLikeNpm('@expo/log-box', path.join(tmp, 'app'));
+  const { manifest } = dumpModuleManifest(moduleRoot, '@expo/log-box');
+  expect(headersStandInsOf(manifest)).toEqual(CORE_ONLY);
+  expect(settingsPackagesOf(manifest)).toEqual(['ExpoLogBoxSettings']);
+
+  const outDir = path.join(tmp, 'out');
+  const coreHeaders = path.join(tmp, 'headers', 'ExpoModulesCoreHeaders.xcframework');
+  fs.mkdirSync(coreHeaders, { recursive: true });
+  const macrosPackageRoot = path.join(tmp, 'app', 'node_modules', 'expo-modules-macros');
+  fs.mkdirSync(macrosPackageRoot, { recursive: true });
+  fs.writeFileSync(path.join(macrosPackageRoot, 'Package.swift'), '// swift-tools-version: 6.2\n');
+  emitDirectPackage({
+    moduleRoot,
+    packageName: '@expo/log-box',
+    outDir,
+    headersXCFrameworks: { ExpoModulesCoreHeaders: coreHeaders },
+    jsiHeadersPkgPath: path.join(outDir, 'ExpoModulesJSIHeaders'),
+    macrosPackageRoot,
+    settingsPackages: settingsPackagesOf(manifest),
+    settingsInputs: {
+      env: {},
+      podfileProperties: {},
+      autolinkedPackages: new Set(['@expo/log-box']),
+    },
+    manifest,
+  });
+
+  const link = path.join(outDir, 'direct', '@expo', 'log-box');
+  const dependencyPaths = manifest.dependencies.map(({ fileSystem: [{ path: resolved }] }) =>
+    path.resolve(link, path.relative(fs.realpathSync(moduleRoot), resolved))
+  );
+  expect(dependencyPaths).toEqual([
+    path.join(outDir, 'direct', 'ExpoModulesCoreHeaders'),
+    path.join(outDir, 'direct', 'ExpoLogBoxSettings'),
+  ]);
+  for (const dependencyPath of dependencyPaths) {
+    expect(fs.existsSync(path.join(dependencyPath, 'Package.swift'))).toBe(true);
+  }
+}, 60_000);
+
+// A binary built with the minimum supported Xcode would drop @expo/ui's iOS 27.1 SDK features.
+const SOURCE_BUILT_STAND_IN_PRODUCTS = ['ExpoUI'];
+
+// An app installed from npm links each stand-in's product from its package's published binary.
+describe('the real packages behind the headers stand-ins', () => {
+  it('publish the iOS prebuilds their stand-ins compile against', () => {
+    const problems = Object.values(HEADERS_STAND_INS)
+      .filter(({ productName }) => !SOURCE_BUILT_STAND_IN_PRODUCTS.includes(productName))
+      .flatMap(({ packageName, productName }) => {
+        const root = path.join(REPO_ROOT, 'packages', REPO_FOLDERS[packageName] ?? packageName);
+        const readJson = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+        const config = readJson('spm.config.json');
+        const product = config.products.find(({ name }) => name === productName) ?? {};
+        const { scripts } = readJson('package.json');
+        const checks = {
+          publishPrebuilds: config.publishPrebuilds === true,
+          headersXCFramework: product.headersXCFramework === true,
+          'binary build': product.sourceOnly !== true && product.customBuild === undefined,
+          'precompile-ios': scripts?.['precompile-ios'] === 'et prebuild-package-for-publish',
+          prepack: scripts?.prepack === 'expo-module prepack',
+        };
+        return Object.entries(checks)
+          .filter(([, passed]) => !passed)
+          .map(([check]) => `${productName} (${packageName}): ${check}`);
+      });
+    expect(problems).toEqual([]);
+  });
 });
