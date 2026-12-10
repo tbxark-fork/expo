@@ -1,5 +1,16 @@
 # expo-template-default
 
+## 59.0.1
+
+### Patch Changes
+
+- Upgrade `react-native-reanimated` to 4.8.1. ([#55259](https://github.com/expo/expo/pull/55259) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-worklets` to 0.14.1. ([#55259](https://github.com/expo/expo/pull/55259) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-web` and `babel-plugin-react-native-web` to 0.22.0-rc.1. ([#55274](https://github.com/expo/expo/pull/55274) by [@zoontek](https://github.com/zoontek))
+- Updated dependencies. ([#55252](https://github.com/expo/expo/pull/55252), [#55249](https://github.com/expo/expo/pull/55249), [#55250](https://github.com/expo/expo/pull/55250), [#55255](https://github.com/expo/expo/pull/55255), [#55256](https://github.com/expo/expo/pull/55256), [#55257](https://github.com/expo/expo/pull/55257), [#55259](https://github.com/expo/expo/pull/55259), [#55258](https://github.com/expo/expo/pull/55258), [#55254](https://github.com/expo/expo/pull/55254), [#55240](https://github.com/expo/expo/pull/55240), [#54315](https://github.com/expo/expo/pull/54315), [#55274](https://github.com/expo/expo/pull/55274), [#54584](https://github.com/expo/expo/pull/54584), [#54851](https://github.com/expo/expo/pull/54851), [#54848](https://github.com/expo/expo/pull/54848), [#55211](https://github.com/expo/expo/pull/55211), [#54559](https://github.com/expo/expo/pull/54559), [#55009](https://github.com/expo/expo/pull/55009))
+  - expo@59.0.1
+  - expo-router@59.0.1
+
 ## 59.0.0
 
 ### Major Changes

@@ -1,5 +1,19 @@
 # Changelog
 
+## 59.0.1
+
+### Patch Changes
+
+- Fix the "A component was suspended by an uncached promise" error that `useLoaderData()` logged in development with React Strict Mode. ([#55240](https://github.com/expo/expo/pull/55240) by [@hassankhan](https://github.com/hassankhan))
+- Keep the current route when the app reloads in development on Android and iOS. ([#54584](https://github.com/expo/expo/pull/54584) by [@huntie](https://github.com/huntie))
+- Fixed the element inspector on iOS selecting an invisible link wrapper instead of the tapped element. ([#54851](https://github.com/expo/expo/pull/54851) by [@Ubax](https://github.com/Ubax))
+- Fix a disabled `Stack.Toolbar.Menu` nested in a bottom toolbar menu opening on iOS. ([#54848](https://github.com/expo/expo/pull/54848) by [@Ubax](https://github.com/Ubax))
+- Fix client redirects from a catch-all source to a single-segment destination. ([#55211](https://github.com/expo/expo/pull/55211) by [@hassankhan](https://github.com/hassankhan))
+- A navigation to a route that a failing `Protected` guard without `redirectTo` blocks now does nothing when the navigator that contains the guard is mounted, instead of opening the anchor route. ([#54559](https://github.com/expo/expo/pull/54559) by [@Ubax](https://github.com/Ubax))
+- Updated dependencies. ([#55274](https://github.com/expo/expo/pull/55274))
+  - @expo/log-box@59.0.1
+  - @expo/metro-runtime@59.0.1
+
 ## 59.0.0
 
 ### Major Changes
