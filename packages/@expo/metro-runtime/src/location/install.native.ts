@@ -15,8 +15,9 @@ import { install, setLocationHref } from './Location';
 
 interface ExpoExtraRouterConfig {
   router?: {
-    origin?: any;
-    generatedOrigin?: any;
+    origin?: string | boolean;
+    // Written automatically during release builds.
+    generatedOrigin?: string;
   };
 }
 
@@ -30,13 +31,9 @@ function getOrigin() {
       return bundleOrigin;
     }
   }
-  // In production or otherwise, we always use the configured origin
   const extra = manifest?.extra as ExpoExtraRouterConfig | null;
-  return (
-    extra?.router?.origin ??
-    // Written automatically during release builds.
-    extra?.router?.generatedOrigin
-  );
+  const { origin, generatedOrigin } = extra?.router ?? {};
+  return typeof origin === 'string' ? origin : generatedOrigin;
 }
 
 // TODO: This would be better if native and tied as close to the JS engine as possible, i.e. it should
@@ -50,7 +47,7 @@ function getBaseUrl() {
   }
 
   // Ensure no trailing slash
-  return productionBaseUrl?.replace(/\/$/, '');
+  return productionBaseUrl.replace(/\/$/, '');
 }
 
 const polyfillSymbol = Symbol.for('expo.polyfillFetchWithWindowLocation');

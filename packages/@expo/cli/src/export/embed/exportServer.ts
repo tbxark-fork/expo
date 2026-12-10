@@ -83,7 +83,6 @@ export async function exportStandaloneServerAsync(
 
   // TODO: Deprecate this in favor of a built-in prop that users should avoid setting.
   const userDefinedServerUrl = exp.extra?.router?.origin;
-  let serverUrl = userDefinedServerUrl;
 
   const shouldSkipServerDeployment = (() => {
     if (!options.eager) {
@@ -121,18 +120,10 @@ export async function exportStandaloneServerAsync(
     return;
   }
 
-  if (serverUrl) {
+  if (typeof userDefinedServerUrl === 'string' && userDefinedServerUrl) {
     logInXcode(
-      `Using custom server URL: ${serverUrl} (ignoring deployment URL: ${deployedServerUrl})`
+      `Using custom server URL: ${userDefinedServerUrl} (ignoring deployment URL: ${deployedServerUrl})`
     );
-  }
-
-  // If the user-defined server URL is not defined, use the deployed server URL.
-  // This allows for overwriting the server URL in the project's native files.
-  serverUrl ||= deployedServerUrl;
-
-  // If the user hasn't manually defined the server URL, write the deployed server URL to the app.json.
-  if (userDefinedServerUrl) {
     Log.log('Skip automatically linking server origin to native container');
     return;
   }
@@ -146,7 +137,7 @@ export async function exportStandaloneServerAsync(
         ...(exp.extra ?? {}),
         router: {
           ...(exp.extra?.router ?? {}),
-          generatedOrigin: serverUrl,
+          generatedOrigin: deployedServerUrl,
         },
       },
     },

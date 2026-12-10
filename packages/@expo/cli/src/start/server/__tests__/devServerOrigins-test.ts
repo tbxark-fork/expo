@@ -44,4 +44,16 @@ describe(createWebSocketOriginValidator, () => {
   ])('rejects %s', (_name, headers) => {
     expect(isAllowedOrigin(asRequest(headers))).toBe(false);
   });
+
+  it('accepts the dev server origin when the router origin is true', () => {
+    const isAllowedOrigin = createWebSocketOriginValidator({
+      name: 'test',
+      slug: 'test',
+      extra: { router: { origin: true } },
+    });
+
+    expect(
+      isAllowedOrigin(asRequest({ host: 'localhost:8081', origin: 'http://localhost:8081' }))
+    ).toBe(true);
+  });
 });

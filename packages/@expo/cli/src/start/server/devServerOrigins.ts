@@ -13,8 +13,9 @@ export function getAllowedOriginHosts(exp: ExpoConfig): string[] {
   if (exp.extra?.router?.headOrigin) {
     allowedHosts.push(new URL(exp.extra.router.headOrigin).host);
   }
-  if (exp.extra?.router?.origin) {
-    allowedHosts.push(new URL(exp.extra.router.origin).host);
+  const origin = exp.extra?.router?.origin;
+  if (typeof origin === 'string' && origin) {
+    allowedHosts.push(new URL(origin).host);
   }
   return allowedHosts;
 }
