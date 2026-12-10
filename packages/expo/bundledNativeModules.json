@@ -34,7 +34,7 @@
   "expo-calendar": "~59.0.0",
   "expo-camera": "~59.0.0",
   "expo-cellular": "~59.0.0",
-  "expo-checkbox": "~59.0.0",
+  "expo-checkbox": "~59.0.1",
   "expo-clipboard": "~59.0.0",
   "expo-constants": "~59.0.0",
   "expo-contacts": "~59.0.0",
