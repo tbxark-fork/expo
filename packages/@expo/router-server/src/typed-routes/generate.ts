@@ -11,6 +11,7 @@ const GROUP = /(?:^|\/)\(.*?\)/g;
 const urlParams = "${`?${string}` | `#${string}` | ''}";
 
 export type GetTypedRoutesDeclarationFileOptions = {
+  partialRouteTypes?: boolean;
   partialTypedGroups?: boolean;
   testIgnoreComments?: boolean;
 };
@@ -18,10 +19,12 @@ export type GetTypedRoutesDeclarationFileOptions = {
 export function getTypedRoutesDeclarationFile(
   ctx: RequireContext,
   {
-    partialTypedGroups = false,
+    partialRouteTypes,
+    partialTypedGroups: legacyPartialTypedGroups,
     testIgnoreComments = false,
   }: GetTypedRoutesDeclarationFileOptions = {}
 ) {
+  const partialTypedGroups = partialRouteTypes ?? legacyPartialTypedGroups ?? false;
   let routeNode: RouteNode | null = null;
 
   try {

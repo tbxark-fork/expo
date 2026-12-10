@@ -6,11 +6,12 @@ import { formatDiagnostics, getTypeErrors, ts } from './tsHarness';
 const routes = getTypedRoutesDeclarationFile(
   inMemoryContext({
     '/(group)/static': () => null,
+    '/(g1)/(g2)/grp': () => null,
     '/(group)/(a,b)/folder/index': () => null,
     '/(group)/(a,b)/folder/[slug]': () => null,
     '/(group)/(a,b)/folder/[...slug]': () => null,
   }),
-  { partialTypedGroups: true, testIgnoreComments: true }
+  { partialRouteTypes: true, testIgnoreComments: true }
 );
 
 const assertions = ts`
@@ -21,6 +22,7 @@ const assertions = ts`
   const router = useRouter();
 
   // Partial group routes (a group segment omitted) are valid Hrefs
+  expectTypeOf('/(g1)/grp' as const).toExtend<Href>();
   expectTypeOf('/(a)/folder/slug1' as const).toExtend<Href>();
   expectTypeOf('/(group)/folder/slug1' as const).toExtend<Href>();
   expectTypeOf({
@@ -51,6 +53,40 @@ const assertions = ts`
 `;
 
 it('enforces the generated partial-group route types', () => {
+  const diagnostics = getTypeErrors({ 'routes.ts': routes, 'index.ts': assertions });
+  expect(formatDiagnostics(diagnostics)).toBe('');
+});
+
+it('lets partialRouteTypes disable partial group routes when the legacy option enables them', () => {
+  const routes = getTypedRoutesDeclarationFile(inMemoryContext({ '/(g1)/(g2)/grp': () => null }), {
+    partialRouteTypes: false,
+    partialTypedGroups: true,
+    testIgnoreComments: true,
+  });
+  const assertions = ts`
+    import { expectTypeOf } from 'expect-type';
+    import type { Href } from './routes';
+
+    expectTypeOf('/(g1)/(g2)/grp' as const).toExtend<Href>();
+    expectTypeOf('/(g1)/grp' as const).not.toExtend<Href>();
+  `;
+
+  const diagnostics = getTypeErrors({ 'routes.ts': routes, 'index.ts': assertions });
+  expect(formatDiagnostics(diagnostics)).toBe('');
+});
+
+it('keeps partial group routes for the legacy partialTypedGroups option', () => {
+  const routes = getTypedRoutesDeclarationFile(inMemoryContext({ '/(g1)/(g2)/grp': () => null }), {
+    partialTypedGroups: true,
+    testIgnoreComments: true,
+  });
+  const assertions = ts`
+    import { expectTypeOf } from 'expect-type';
+    import type { Href } from './routes';
+
+    expectTypeOf('/(g1)/grp' as const).toExtend<Href>();
+  `;
+
   const diagnostics = getTypeErrors({ 'routes.ts': routes, 'index.ts': assertions });
   expect(formatDiagnostics(diagnostics)).toBe('');
 });
