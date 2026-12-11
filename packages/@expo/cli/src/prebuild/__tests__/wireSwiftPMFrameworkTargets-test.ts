@@ -3,7 +3,10 @@ import fs from 'fs';
 import { vol } from 'memfs';
 import path from 'path';
 
-import { wireSwiftPMFrameworkTargets } from '../wireSwiftPMFrameworkTargets';
+import {
+  MIRRORED_SCRIPT_PHASES,
+  wireSwiftPMFrameworkTargets,
+} from '../wireSwiftPMFrameworkTargets';
 
 const projectRoot = '/app';
 const pbxprojPath = `${projectRoot}/ios/HelloWorld.xcodeproj/project.pbxproj`;
@@ -181,10 +184,23 @@ describe(wireSwiftPMFrameworkTargets, () => {
     expect(wire).toThrow(/"Brownfield".*"Staging".*Debug, Release/s);
   });
 
-  it(`removes the copied base configuration when the app configuration no longer has one`, () => {
-    wire();
-    editProject(({ configurations }) => {
-      delete configurations(appTarget)[0]!.baseConfigurationReference;
+  // React Native keeps an app xcconfig that #includes ReactNativeSPM.xcconfig.
+  it(`bases the framework target on ReactNativeSPM.xcconfig when the app target uses its own xcconfig`, () => {
+    editProject(({ objects, configurations }) => {
+      const appXcconfig = 'A0A1A2A3A4A5A6A7A8A9AAAB';
+      objects.PBXFileReference![appXcconfig] = {
+        isa: 'PBXFileReference',
+        lastKnownFileType: 'text.xcconfig',
+        path: 'App.xcconfig',
+        sourceTree: '"<group>"',
+      };
+      objects.PBXFileReference![`${appXcconfig}_comment`] = 'App.xcconfig';
+      for (const configuration of configurations(appTarget)) {
+        Object.assign(configuration, {
+          baseConfigurationReference: appXcconfig,
+          baseConfigurationReference_comment: 'App.xcconfig',
+        });
+      }
     });
 
     wire();
@@ -193,7 +209,45 @@ describe(wireSwiftPMFrameworkTargets, () => {
       readProject()
         .configurations(brownfieldTarget)
         .map((configuration) => configuration.baseConfigurationReference)
-    ).toEqual([undefined, xcconfigFile]);
+    ).toEqual([xcconfigFile, xcconfigFile]);
+  });
+
+  it(`ignores a group-relative reference with the generated xcconfig's path`, () => {
+    editProject(({ objects }) => {
+      const groupRelative = 'B0B1B2B3B4B5B6B7B8B9BABB';
+      objects.PBXFileReference = {
+        [groupRelative]: {
+          isa: 'PBXFileReference',
+          lastKnownFileType: 'text.xcconfig',
+          path: 'ReactNativeSPM/ReactNativeSPM.xcconfig',
+          sourceTree: '"<group>"',
+        },
+        ...objects.PBXFileReference,
+      };
+    });
+
+    wire();
+
+    expect(
+      readProject()
+        .configurations(brownfieldTarget)
+        .map((configuration) => configuration.baseConfigurationReference)
+    ).toEqual([xcconfigFile, xcconfigFile]);
+  });
+
+  it(`throws when the project has no ReactNativeSPM.xcconfig`, () => {
+    editProject(({ objects, configurations }) => {
+      removeObject(objects, 'PBXFileReference', xcconfigFile);
+      for (const configuration of configurations(appTarget)) {
+        delete configuration.baseConfigurationReference;
+      }
+    });
+    const before = readPbxproj();
+
+    expect(wire).toThrow(
+      /"Brownfield".*ReactNativeSPM\/ReactNativeSPM\.xcconfig.*prebuild --clean/s
+    );
+    expect(readPbxproj()).toBe(before);
   });
 
   it(`compiles the app's modules provider in the marked framework target`, () => {
@@ -416,3 +470,26 @@ describe(wireSwiftPMFrameworkTargets, () => {
     writeFileSync.mockRestore();
   });
 });
+
+describe('MIRRORED_SCRIPT_PHASES', () => {
+  it(`lists every phase from expo/scripts/spm/script-phases.js with its position`, () => {
+    const { SCRIPT_PHASES } = jest.requireActual(
+      path.join(__dirname, '../../../../../expo/scripts/spm/script-phases.js')
+    );
+    const expoPhases = SCRIPT_PHASES.map(({ phase }: { phase: unknown }) =>
+      typeof phase === 'function'
+        ? phase({ updatesNativeDebug: false, podfileProperties: {} })
+        : phase
+    ).map(({ name, position }: { name: string; position: 'beforeCompile' | 'end' }) => ({
+      name,
+      position: position === 'beforeCompile' ? 'beforeSources' : position,
+    }));
+
+    expect(expoPhases.length).toBeGreaterThan(0);
+    expect([...MIRRORED_SCRIPT_PHASES].sort(byName)).toEqual([...expoPhases].sort(byName));
+  });
+});
+
+function byName(a: { name: string }, b: { name: string }) {
+  return a.name.localeCompare(b.name);
+}
