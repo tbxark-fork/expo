@@ -1,7 +1,6 @@
 'use client';
 
 import { type PropsWithChildren, Fragment, type ComponentType, useEffect, useMemo } from 'react';
-import { Platform } from 'react-native';
 
 import { SafeAreaProvider } from './SafeAreaProvider';
 import { INTERNAL_SLOT_NAME, NOT_FOUND_ROUTE_NAME, SITEMAP_ROUTE_NAME } from './constants';
@@ -13,6 +12,7 @@ import { RouterConfigContext } from './global-state/routerConfigContext';
 import { RoutingQueueProvider } from './global-state/routingQueueContext';
 import { useRouterConfig } from './global-state/useStore';
 import { shouldAppendNotFound, shouldAppendSitemap } from './global-state/utils';
+import { DevReloadStateRecorder } from './link/devReload';
 import { LinkPreviewContextProvider } from './link/preview/LinkPreviewContext';
 import { Screen } from './primitives';
 import type { LinkingOptions } from './react-navigation/native';
@@ -42,7 +42,7 @@ export type NativeIntent = {
 const isTestEnv = process.env.NODE_ENV === 'test';
 
 const INITIAL_METRICS =
-  Platform.OS === 'web' || isTestEnv
+  process.env.EXPO_OS === 'web' || isTestEnv
     ? {
         frame: { x: 0, y: 0, width: 0, height: 0 },
         insets: { top: 0, left: 0, right: 0, bottom: 0 },
@@ -79,7 +79,7 @@ function AppWrapper({ children }: PropsWithChildren) {
 }
 
 const initialUrl =
-  Platform.OS === 'web' && typeof window !== 'undefined'
+  process.env.EXPO_OS === 'web' && typeof window !== 'undefined'
     ? new URL(window.location.href)
     : undefined;
 
@@ -133,6 +133,7 @@ function ContextNavigator({
           <WrapperComponent>
             <Content rootComponent={rootComponent} />
           </WrapperComponent>
+          {process.env.NODE_ENV === 'development' && <DevReloadStateRecorder />}
         </UpstreamNavigationContainer>
       </RemovalPreventionProvider>
     </RouterConfigContext.Provider>
