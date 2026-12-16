@@ -1,0 +1,98 @@
+name: iOS CAS benchmark
+
+# ponytail: throwaway benchmark, runs only on its own branch. Do not merge.
+on:
+  push:
+    branches: ['@gabrieldonadel/ios-cas-benchmark']
+
+jobs:
+  build:
+    runs-on: blacksmith-6vcpu-macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [none, ccache, cas]
+    permissions:
+      actions: write
+    env:
+      NODE_ENV: production
+      RCT_USE_PREBUILT_RNCORE: 1
+      RCT_USE_RN_DEP: 1
+      EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK: 1
+      SKIP_BUNDLING: 1
+    steps:
+      - name: 👀 Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 🔨 Switch to Xcode 26.4.1
+        run: sudo xcode-select --switch /Applications/Xcode_26.4.1.app
+      - name: ➕ Add `bin` to GITHUB_PATH
+        run: echo "$(pwd)/bin" >> $GITHUB_PATH
+      - name: 🔨 Install pnpm
+        uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
+        with:
+          install: false
+      - name: 💎 Setup Ruby and install gems
+        uses: ruby/setup-ruby@26e5b7d197ebf60545ee9667bcbace0be11ccaec # v1.334.0
+        with:
+          bundler-cache: true
+          ruby-version: 3.4.11
+      - name: Setup ccache
+        if: matrix.variant == 'ccache'
+        uses: ./.github/actions/setup-ccache
+      - name: 🔨 Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: 'pnpm'
+      # The ccache cache is not restored, so both variants start from an empty cache.
+      - name: ♻️ Restore caches
+        uses: ./.github/actions/expo-caches
+        with:
+          bare-expo-pods: 'true'
+          expo-modules-jsi-xcframework: 'true'
+      - name: 📦 Install node modules
+        run: pnpm install --frozen-lockfile
+        env:
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_TEAM: expo
+      - name: 🥥 Install pods
+        run: pod install
+        working-directory: apps/bare-expo/ios
+      - name: ⏱️ Build cold, then warm with a new DerivedData
+        working-directory: apps/bare-expo/ios
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          extra=()
+          if [ "$VARIANT" = cas ]; then
+            extra=(COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/cas")
+          fi
+          [ "$VARIANT" = ccache ] && ccache -z
+          for run in cold warm; do
+            start=$(date +%s)
+            xcodebuild build \
+              -workspace BareExpo.xcworkspace -scheme BareExpo -configuration Release \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath "$RUNNER_TEMP/dd-$run" -showBuildTimingSummary \
+              ARCHS=arm64 ONLY_ACTIVE_ARCH=NO COMPILER_INDEX_STORE_ENABLE=NO \
+              "${extra[@]}" > "$RUNNER_TEMP/build-$run.log" 2>&1 \
+              || { tail -100 "$RUNNER_TEMP/build-$run.log"; exit 1; }
+            echo "$run=$(( $(date +%s) - start ))" >> "$RUNNER_TEMP/times"
+            [ "$VARIANT" = ccache ] && ccache -s > "$RUNNER_TEMP/ccache-$run.txt"
+          done
+          {
+            echo "### $VARIANT"
+            echo '```'
+            cat "$RUNNER_TEMP/times"
+            [ "$VARIANT" = cas ] && du -sh "$RUNNER_TEMP/cas"
+            [ "$VARIANT" = ccache ] && { du -sh "$CCACHE_DIR"; cat "$RUNNER_TEMP/ccache-warm.txt"; }
+            echo '--- warm build timing summary'
+            sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build-warm.log" | head -40
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 📤 Upload build logs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: build-logs-${{ matrix.variant }}
+          path: ${{ runner.temp }}/build-*.log
