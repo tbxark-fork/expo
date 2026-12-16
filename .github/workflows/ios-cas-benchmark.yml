@@ -7,6 +7,7 @@ on:
 
 jobs:
   build:
+    if: false
     runs-on: blacksmith-6vcpu-macos-26
     strategy:
       fail-fast: false
@@ -98,4 +99,95 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: build-logs-${{ matrix.variant }}
+          path: ${{ runner.temp }}/build-*.log
+
+  macos:
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [ccache, ccache-swift-cas]
+    permissions:
+      actions: write
+    env:
+      EXPO_DEBUG: 1
+      NODE_ENV: production
+    steps:
+      - name: 👀 Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 🔨 Switch to Xcode 26.4.1
+        run: sudo xcode-select --switch /Applications/Xcode_26.4.1.app
+      - name: ➕ Add `bin` to GITHUB_PATH
+        run: echo "$(pwd)/bin" >> $GITHUB_PATH
+      - name: 💎 Setup Ruby and install gems
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          bundler-cache: true
+          ruby-version: 3.4.13
+      - name: 🔨 Install pnpm
+        uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
+        with:
+          install: false
+      - name: 🔨 Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: 'pnpm'
+      - name: Setup ccache
+        uses: ./.github/actions/setup-ccache
+      # The ccache cache is not restored, so both variants start from an empty cache.
+      - name: ♻️ Restore caches
+        uses: ./.github/actions/expo-caches
+        with:
+          bare-expo-macos-pods: 'true'
+          expo-modules-jsi-xcframework: 'true'
+          expo-modules-jsi-xcframework-platform: 'macos'
+      - name: 📦 Install node modules
+        run: pnpm install --frozen-lockfile
+        env:
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_TEAM: expo
+      - name: 🖥️ Run bare-expo macos setup script
+        run: ./scripts/setup-macos-project.sh
+        working-directory: apps/bare-expo/
+      - name: 🥥 Install pods in apps/bare-expo/macos
+        run: pod install
+        working-directory: apps/bare-expo/macos
+      - name: ⏱️ Build cold, then warm
+        working-directory: apps/bare-expo
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          extra=()
+          if [ "$VARIANT" = ccache-swift-cas ]; then
+            extra=(SWIFT_ENABLE_COMPILE_CACHE=YES CLANG_ENABLE_COMPILE_CACHE=NO "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/cas")
+          fi
+          # Same command and DerivedData path as test-suite-macos.yml. `pod install` writes
+          # codegen sources to macos/build/generated, so keep that folder between builds.
+          for run in cold warm; do
+            find macos/build -mindepth 1 -maxdepth 1 ! -name generated -exec rm -rf {} +
+            ccache -z
+            start=$(date +%s)
+            xcodebuild -workspace macos/BareExpo-macOS.xcworkspace -scheme ExpoMacOS-macOS -sdk macosx \
+              -derivedDataPath macos/build -showBuildTimingSummary "${extra[@]}" \
+              > "$RUNNER_TEMP/build-$run.log" 2>&1 \
+              || { tail -100 "$RUNNER_TEMP/build-$run.log"; exit 1; }
+            echo "$run=$(( $(date +%s) - start ))" >> "$RUNNER_TEMP/times"
+            ccache -s > "$RUNNER_TEMP/ccache-$run.txt"
+          done
+          {
+            echo "### macos $VARIANT"
+            echo '```'
+            cat "$RUNNER_TEMP/times"
+            [ "$VARIANT" = ccache-swift-cas ] && du -sh "$RUNNER_TEMP/cas"
+            du -sh "$CCACHE_DIR"; cat "$RUNNER_TEMP/ccache-warm.txt"
+            echo '--- warm build timing summary'
+            sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build-warm.log" | head -40
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 📤 Upload build logs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: macos-build-logs-${{ matrix.variant }}
           path: ${{ runner.temp }}/build-*.log
