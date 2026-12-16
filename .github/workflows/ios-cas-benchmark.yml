@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [none, ccache, cas]
+        variant: [ccache, ccache-swift-cas]
     permissions:
       actions: write
     env:
@@ -37,7 +37,7 @@ jobs:
           bundler-cache: true
           ruby-version: 3.4.11
       - name: Setup ccache
-        if: matrix.variant == 'ccache'
+        if: startsWith(matrix.variant, 'ccache')
         uses: ./.github/actions/setup-ccache
       - name: 🔨 Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -64,14 +64,14 @@ jobs:
           VARIANT: ${{ matrix.variant }}
         run: |
           extra=()
-          if [ "$VARIANT" = cas ]; then
-            extra=(COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/cas")
+          if [ "$VARIANT" = ccache-swift-cas ]; then
+            extra=(SWIFT_ENABLE_COMPILE_CACHE=YES CLANG_ENABLE_COMPILE_CACHE=NO "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/cas")
           fi
-          [ "$VARIANT" = ccache ] && ccache -z
           # The same DerivedData path in both runs, like the default path on CI. Absolute paths
           # under DerivedData are part of the ccache and CAS keys.
           for run in cold warm; do
             rm -rf "$RUNNER_TEMP/dd"
+            ccache -z
             start=$(date +%s)
             xcodebuild build \
               -workspace BareExpo.xcworkspace -scheme BareExpo -configuration Release \
@@ -81,14 +81,14 @@ jobs:
               "${extra[@]}" > "$RUNNER_TEMP/build-$run.log" 2>&1 \
               || { tail -100 "$RUNNER_TEMP/build-$run.log"; exit 1; }
             echo "$run=$(( $(date +%s) - start ))" >> "$RUNNER_TEMP/times"
-            [ "$VARIANT" = ccache ] && ccache -s > "$RUNNER_TEMP/ccache-$run.txt"
+            ccache -s > "$RUNNER_TEMP/ccache-$run.txt"
           done
           {
             echo "### $VARIANT"
             echo '```'
             cat "$RUNNER_TEMP/times"
-            [ "$VARIANT" = cas ] && du -sh "$RUNNER_TEMP/cas"
-            [ "$VARIANT" = ccache ] && { du -sh "$CCACHE_DIR"; cat "$RUNNER_TEMP/ccache-warm.txt"; }
+            [ "$VARIANT" = ccache-swift-cas ] && du -sh "$RUNNER_TEMP/cas"
+            du -sh "$CCACHE_DIR"; cat "$RUNNER_TEMP/ccache-warm.txt"
             echo '--- warm build timing summary'
             sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build-warm.log" | head -40
             echo '```'
