@@ -1,5 +1,54 @@
 # Changelog
 
+## 59.0.2
+
+### Patch Changes
+
+- Upgrade `@react-native-community/datetimepicker` to 9.3.1. ([#55461](https://github.com/expo/expo/pull/55461) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- [Android] Fix a crash (`NoSuchMethodError: setCanPlayMoveAnimation`) on Android 13 when the dev loading banner shows. ([#55450](https://github.com/expo/expo/pull/55450) by [@hryhoriiK97](https://github.com/hryhoriiK97))
+- [Web] Fix `expo/AppEntry.js` loading the native `registerRootComponent()` on web. ([#54735](https://github.com/expo/expo/pull/54735) by [@hassankhan](https://github.com/hassankhan))
+- [iOS] A module built from its checked-in Package.swift can depend on the `ExpoMediaSessionHeaders` package, which the SwiftPM plugin emits over the new `ExpoMediaSessionHeaders.xcframework` of `expo-media-session`. `expo-media-session` publishes its precompiled XCFrameworks, including the headers XCFramework, in the npm package. ([#54849](https://github.com/expo/expo/pull/54849) by [@alanjhughes](https://github.com/alanjhughes))
+- [iOS] Cover the checked-in expo-router `Package.swift` in the Swift Package Manager manifest tests. ([#54389](https://github.com/expo/expo/pull/54389) by [@chrfalch](https://github.com/chrfalch))
+- Updated `@stripe/stripe-react-native` to 0.87.0 in bundled native modules. ([#55467](https://github.com/expo/expo/pull/55467) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-web` and `babel-plugin-react-native-web` to 0.22.0. ([#55516](https://github.com/expo/expo/pull/55516) by [@zoontek](https://github.com/zoontek))
+- Updated dependencies. ([#55262](https://github.com/expo/expo/pull/55262), [#54389](https://github.com/expo/expo/pull/54389), [#55596](https://github.com/expo/expo/pull/55596), [#55540](https://github.com/expo/expo/pull/55540), [#55535](https://github.com/expo/expo/pull/55535), [#55551](https://github.com/expo/expo/pull/55551), [#55387](https://github.com/expo/expo/pull/55387), [#55308](https://github.com/expo/expo/pull/55308), [#55398](https://github.com/expo/expo/pull/55398), [#55383](https://github.com/expo/expo/pull/55383), [#55300](https://github.com/expo/expo/pull/55300), [#54991](https://github.com/expo/expo/pull/54991), [#55593](https://github.com/expo/expo/pull/55593), [#55490](https://github.com/expo/expo/pull/55490), [#55554](https://github.com/expo/expo/pull/55554), [#55436](https://github.com/expo/expo/pull/55436), [#55503](https://github.com/expo/expo/pull/55503), [#55517](https://github.com/expo/expo/pull/55517), [#55594](https://github.com/expo/expo/pull/55594), [#54973](https://github.com/expo/expo/pull/54973), [#54976](https://github.com/expo/expo/pull/54976), [#55367](https://github.com/expo/expo/pull/55367), [#54964](https://github.com/expo/expo/pull/54964), [#55598](https://github.com/expo/expo/pull/55598), [#54847](https://github.com/expo/expo/pull/54847), [#55567](https://github.com/expo/expo/pull/55567), [#55516](https://github.com/expo/expo/pull/55516), [#55411](https://github.com/expo/expo/pull/55411))
+  - expo-modules-core@59.0.2
+  - expo-modules-autolinking@59.0.2
+  - babel-preset-expo@59.0.2
+  - @expo/cli@59.0.2
+  - @expo/config-plugins@59.0.1
+  - expo-file-system@59.0.1
+  - @expo/metro-config@59.0.2
+  - @expo/log-box@59.0.2
+  - @expo/config@59.0.1
+  - @expo/local-build-cache-provider@59.0.1
+
+## 59.0.1
+
+### Patch Changes
+
+- Upgrade `lottie-react-native` to 7.5.2. ([#55252](https://github.com/expo/expo/pull/55252) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `@react-native-community/datetimepicker` to 9.3.0. ([#55249](https://github.com/expo/expo/pull/55249) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `@react-native-community/slider` to 5.2.2. ([#55250](https://github.com/expo/expo/pull/55250) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-gesture-handler` to `3.5.1`. ([#55255](https://github.com/expo/expo/pull/55255) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-keyboard-controller` to 1.25.0. ([#55256](https://github.com/expo/expo/pull/55256) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-pager-view` to 10.0.3. ([#55257](https://github.com/expo/expo/pull/55257) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-reanimated` to 4.8.1. ([#55259](https://github.com/expo/expo/pull/55259) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-svg` to 15.16.2. ([#55258](https://github.com/expo/expo/pull/55258) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-worklets` to 0.14.1. ([#55259](https://github.com/expo/expo/pull/55259) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `@react-native-segmented-control/segmented-control` to 2.8.0. ([#55254](https://github.com/expo/expo/pull/55254) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade Metro to 0.88.2 (`@expo/metro@~58.1.1`). See the [Metro 0.88.2 release notes](https://github.com/react/metro/releases/tag/v0.88.2). ([#55219](https://github.com/expo/expo/pull/55219) by [@robhogan](https://github.com/robhogan))
+- Fix the development server exiting when an app loads a bundle from another server. The HMR client now registers only the bundles that the development server serves. ([#54315](https://github.com/expo/expo/pull/54315) by [@ryok90](https://github.com/ryok90))
+- Upgrade `react-native-web` and `babel-plugin-react-native-web` to 0.22.0-rc.1. ([#55274](https://github.com/expo/expo/pull/55274) by [@zoontek](https://github.com/zoontek))
+- [iOS] The Swift Package Manager plugin skips a folder in a module's Apple sources that has its own `Package.swift`. ([#55009](https://github.com/expo/expo/pull/55009) by [@chrfalch](https://github.com/chrfalch))
+- Updated dependencies. ([#55198](https://github.com/expo/expo/pull/55198), [#55009](https://github.com/expo/expo/pull/55009), [#55273](https://github.com/expo/expo/pull/55273), [#55294](https://github.com/expo/expo/pull/55294), [#55291](https://github.com/expo/expo/pull/55291), [#55288](https://github.com/expo/expo/pull/55288), [#55287](https://github.com/expo/expo/pull/55287), [#55297](https://github.com/expo/expo/pull/55297), [#55144](https://github.com/expo/expo/pull/55144), [#55293](https://github.com/expo/expo/pull/55293), [#54877](https://github.com/expo/expo/pull/54877), [#55299](https://github.com/expo/expo/pull/55299), [#55295](https://github.com/expo/expo/pull/55295), [#55219](https://github.com/expo/expo/pull/55219), [#55261](https://github.com/expo/expo/pull/55261), [#54737](https://github.com/expo/expo/pull/54737), [#55274](https://github.com/expo/expo/pull/55274), [#54584](https://github.com/expo/expo/pull/54584), [#55323](https://github.com/expo/expo/pull/55323))
+  - expo-modules-core@59.0.1
+  - expo-modules-autolinking@59.0.1
+  - @expo/cli@59.0.1
+  - @expo/metro-config@59.0.1
+  - babel-preset-expo@59.0.1
+  - @expo/log-box@59.0.1
+
 ## 59.0.0
 
 ### Major Changes

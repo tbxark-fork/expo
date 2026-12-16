@@ -1,5 +1,17 @@
 # Changelog
 
+## 59.0.2
+
+### Patch Changes
+
+- [Android] `Asset.getWidth()` and `Asset.getHeight()` return `0` when the media store does not know the asset size, as on iOS. Before, they rejected the promise. ([#55487](https://github.com/expo/expo/pull/55487) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+
+## 59.0.1
+
+### Patch Changes
+
+- [iOS] Add a `Package.swift` for the React Native image loader, so React Native's Swift Package Manager autolinking can build it. A `react-native.config.js` points React Native at it. ([#55009](https://github.com/expo/expo/pull/55009) by [@chrfalch](https://github.com/chrfalch))
+
 ## 59.0.0
 
 ### Major Changes

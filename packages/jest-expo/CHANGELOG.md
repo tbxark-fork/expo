@@ -1,5 +1,17 @@
 # Changelog
 
+## 59.0.2
+
+### Patch Changes
+
+- Fixed a failure to load the Jest configuration when `chalk` is unavailable. ([#55542](https://github.com/expo/expo/pull/55542) by [@kitten](https://github.com/kitten))
+
+## 59.0.1
+
+### Patch Changes
+
+- Regenerated the native module mocks for SDK 59. ([#55263](https://github.com/expo/expo/pull/55263) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+
 ## 59.0.0
 
 ### Major Changes

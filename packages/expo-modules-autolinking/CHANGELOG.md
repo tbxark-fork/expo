@@ -1,5 +1,17 @@
 # Changelog
 
+## 59.0.2
+
+### Patch Changes
+
+- [iOS] The warning about ignored `ios.swiftPackages` says to remove `ios.useCocoaPods` to build with Swift Package Manager. ([#54389](https://github.com/expo/expo/pull/54389) by [@chrfalch](https://github.com/chrfalch))
+
+## 59.0.1
+
+### Patch Changes
+
+- [iOS] `react-native-config` now reports the `platforms.ios.sourceDir` that a package's or the app's `react-native.config.js` sets. React Native's Swift Package Manager autolinking looks for the package's `Package.swift` there. A folder outside the package or a value that is not a string is ignored with a warning. ([#55009](https://github.com/expo/expo/pull/55009) by [@chrfalch](https://github.com/chrfalch))
+
 ## 59.0.0
 
 ### Major Changes

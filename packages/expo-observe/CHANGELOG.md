@@ -1,5 +1,18 @@
 # Changelog
 
+## 59.0.2
+
+### Patch Changes
+
+- [Android] Keep the OkHttp client factory that the app set before `expo-observe` starts, so its client settings (for example certificate pinning) still apply to React Native requests. ([#55442](https://github.com/expo/expo/pull/55442) by [@tsapeta](https://github.com/tsapeta))
+
+## 59.0.1
+
+### Patch Changes
+
+- Add an `attributes` option to `Observe.reportError`. ([#55169](https://github.com/expo/expo/pull/55169) by [@Ubax](https://github.com/Ubax))
+- [Android] Exclude background SIGKILL exits from the crash rate. Foreground and visible SIGKILL exits still count. ([#55379](https://github.com/expo/expo/pull/55379) by [@Ubax](https://github.com/Ubax))
+
 ## 59.0.0
 
 ### Major Changes

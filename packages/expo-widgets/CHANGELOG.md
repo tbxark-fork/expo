@@ -1,5 +1,23 @@
 # Changelog
 
+## 59.0.2
+
+### Patch Changes
+
+- Set up Swift Package Manager linking for the widget target by default. Set `"ios": { "useCocoaPods": true }` in the app config to keep CocoaPods. `experiments.swiftPackageManager` has no effect. ([#54389](https://github.com/expo/expo/pull/54389) by [@chrfalch](https://github.com/chrfalch))
+- Updated dependencies. ([#55410](https://github.com/expo/expo/pull/55410), [#55515](https://github.com/expo/expo/pull/55515), [#55589](https://github.com/expo/expo/pull/55589), [#55492](https://github.com/expo/expo/pull/55492), [#55499](https://github.com/expo/expo/pull/55499), [#55439](https://github.com/expo/expo/pull/55439), [#55614](https://github.com/expo/expo/pull/55614), [#55536](https://github.com/expo/expo/pull/55536), [#55538](https://github.com/expo/expo/pull/55538), [#55514](https://github.com/expo/expo/pull/55514))
+  - @expo/ui@59.0.2
+
+## 59.0.1
+
+### Patch Changes
+
+- [iOS] A push-to-start notification can now set `props` in `attributes` for values that do not change while the Live Activity runs. The activity renders them together with the content-state props, and `getProps()` returns both. ([#53114](https://github.com/expo/expo/pull/53114) by [@giorgiofellipe](https://github.com/giorgiofellipe))
+- [iOS] Add `LiveActivity.getProps()`, which returns the props that a Live Activity currently shows, including props from push notification updates. ([#55243](https://github.com/expo/expo/pull/55243) by [@jakex7](https://github.com/jakex7))
+- [iOS] Add `LiveActivityFactory.addStartListener()` and `LiveActivity.addStateListener()`. An app can now learn when a Live Activity starts, also from a push-to-start notification, and when its state changes, for example when the user dismisses it. ([#55242](https://github.com/expo/expo/pull/55242) by [@jakex7](https://github.com/jakex7))
+- Updated dependencies. ([#54522](https://github.com/expo/expo/pull/54522), [#54523](https://github.com/expo/expo/pull/54523), [#55360](https://github.com/expo/expo/pull/55360), [#55146](https://github.com/expo/expo/pull/55146), [#55148](https://github.com/expo/expo/pull/55148))
+  - @expo/ui@59.0.1
+
 ## 59.0.0
 
 ### Major Changes
