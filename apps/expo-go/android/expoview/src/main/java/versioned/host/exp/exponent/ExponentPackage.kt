@@ -34,6 +34,7 @@ import host.exp.exponent.analytics.EXL
 import host.exp.exponent.kernel.ExperienceKey
 import host.exp.exponent.kernel.ExponentKernelModuleProvider
 import host.exp.exponent.kernel.KernelConstants
+import host.exp.exponent.kernel.KernelProvider
 import host.exp.exponent.utils.ScopedContext
 import org.json.JSONException
 import org.reactnative.maskedview.RNCMaskedViewPackage
@@ -188,10 +189,15 @@ class ExponentPackage : ReactPackage {
       try {
         val experienceKey = ExperienceKey.fromManifest(manifest)
         val scopedContext = ScopedContext(reactContext, experienceKey)
+        val manifestUrl = experienceProperties[KernelConstants.MANIFEST_URL_KEY] as? String
+        val localAssetFiles = manifestUrl?.let { url ->
+          runCatching { KernelProvider.instance.getAppLoaderForManifestUrl(url)?.launcher?.localAssetFiles }.getOrNull()
+        }
+        val allowedAssetFiles = ScopedWebViewFileAccessPolicy.filesFromLocalAssetMap(localAssetFiles)
         viewManagers.add(
           ScopedRNCWebViewManager(
             experienceKey,
-            ScopedWebViewFileAccessPolicy(scopedContext, experienceKey)
+            ScopedWebViewFileAccessPolicy(scopedContext, experienceKey, allowedAssetFiles)
           )
         )
       } catch (e: JSONException) {
