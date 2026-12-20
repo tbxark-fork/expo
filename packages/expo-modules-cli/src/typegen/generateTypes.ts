@@ -82,7 +82,7 @@ export async function generateTypes({
 }
 
 /** Applies the rendered source to the file on disk, or with `check` only says what that would do. */
-async function settle(
+export async function settle(
   outputPath: string,
   source: string | null,
   existing: ExistingFile,
@@ -117,7 +117,7 @@ async function settle(
 }
 
 /** Reads the name of the package from its `package.json`. Throws when the file is not valid JSON. */
-async function readManifest(packageDir: string): Promise<PackageManifest> {
+export async function readManifest(packageDir: string): Promise<PackageManifest> {
   const manifestPath = path.join(packageDir, 'package.json');
   try {
     const name: unknown = JSON.parse(await fs.promises.readFile(manifestPath, 'utf8'))?.name;
@@ -134,7 +134,7 @@ async function readManifest(packageDir: string): Promise<PackageManifest> {
   }
 }
 
-type ExistingFile =
+export type ExistingFile =
   | { kind: 'absent' }
   /** A file this tool generated, with its current content. */
   | { kind: 'owned'; content: string }
@@ -142,7 +142,7 @@ type ExistingFile =
   | { kind: 'foreign' };
 
 /** Reads the file at `outputPath` and says whose it is. Throws when it exists but cannot be read. */
-async function readExisting(outputPath: string): Promise<ExistingFile> {
+export async function readExisting(outputPath: string): Promise<ExistingFile> {
   try {
     const content = await fs.promises.readFile(outputPath, 'utf8');
     return content.startsWith(GENERATED_HEADER_PREFIX)

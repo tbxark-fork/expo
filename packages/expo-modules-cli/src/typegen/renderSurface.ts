@@ -50,6 +50,24 @@ export type RenderedSurface = {
   counts: DeclarationCounts;
   /** The declarations the source holds, in the order they appear in it. */
   declarations: RenderedDeclaration[];
+  /** The scanned declarations that the source holds, for other files that refer to them. */
+  scope: RenderedScope;
+};
+
+/**
+ * The declarations of a rendered surface, without the backticks of Swift names and without the
+ * declarations that were skipped. They have the names that the file declares for them.
+ */
+export type RenderedScope = {
+  enums: ExportedEnum[];
+  records: ExportedRecord[];
+  unions: ExportedUnion[];
+  sharedObjects: ExportedSharedObject[];
+  classes: ExportedJSClass[];
+  modules: ExportedModule[];
+  views: ExportedView[];
+  /** The name of the events type of each module and shared object that has one, by its JS name. */
+  eventsTypes: Map<string, string>;
 };
 
 export type RenderedDeclaration = {
@@ -76,14 +94,14 @@ export type DeclarationCounts = {
   views: number;
 };
 
-type ContextFactory = (file: string, location: string) => RenderContext;
+export type ContextFactory = (file: string, location: string) => RenderContext;
 
 /**
  * Tracks the member names emitted into one declaration body. A property must be unique; a function
  * may repeat another function's name (TypeScript reads that as an overload) but not a property's.
  * Static and instance members live in separate namespaces.
  */
-class MemberNames {
+export class MemberNames {
   private properties = new Set<string>();
   private functions = new Set<string>();
 
@@ -105,7 +123,7 @@ class MemberNames {
 }
 
 /** The warning for a member whose key is taken. `label` names the key, such as `JS name 'value'`. */
-function memberTakenWarning(label: string): string {
+export function memberTakenWarning(label: string): string {
   return `another member already uses the ${label}, so this one was skipped`;
 }
 
@@ -131,7 +149,7 @@ const EXPO_PACKAGE = 'expo';
  * others are TypeScript globals. The concrete typed array classes carry the names of their JS
  * counterparts, so each maps to the global of the same name.
  */
-const CORE_TYPES: Record<string, { name: string; from?: string }> = {
+export const CORE_TYPES: Record<string, { name: string; from?: string }> = {
   TypedArray: { name: 'TypedArray', from: EXPO_PACKAGE },
   ArrayBuffer: { name: 'ArrayBuffer' },
   ...Object.fromEntries(
@@ -335,15 +353,16 @@ export function renderSurface(
     return true;
   };
 
+  const eventsTypes = new Map<string, string>();
   const declarations = [
     ...enums.map((enumeration) => renderEnum(enumeration, makeContext)),
     ...records.map((record) => renderRecord(record, makeContext)),
     ...unions.map((union) => renderUnion(union, makeContext)),
     ...sharedObjects.flatMap((sharedObject) =>
-      renderSharedObject(sharedObject, makeContext, claimTypeName)
+      renderSharedObject(sharedObject, makeContext, claimTypeName, eventsTypes)
     ),
     ...classes.map((jsClass) => renderJSClass(jsClass, makeContext)),
-    ...modules.flatMap((module) => renderModule(module, makeContext, claimTypeName)),
+    ...modules.flatMap((module) => renderModule(module, makeContext, claimTypeName, eventsTypes)),
     ...views.flatMap((view) => renderView(view, makeContext, addImport)),
   ];
   const counts: DeclarationCounts = {
@@ -426,8 +445,18 @@ export function renderSurface(
       message: `another declaration already uses the TypeScript name '${PACKAGE_TYPE_NAME}', so the package type was skipped`,
     });
   }
+  const scope: RenderedScope = {
+    enums,
+    records,
+    unions,
+    sharedObjects,
+    classes,
+    modules,
+    views,
+    eventsTypes,
+  };
   if (declarations.length === 0) {
-    return { source: null, warnings, counts, declarations: rendered };
+    return { source: null, warnings, counts, declarations: rendered, scope };
   }
   const importBlock = [...new Set([...imports.keys(), ...valueImports.keys()])]
     .sort((a, b) => a.localeCompare(b))
@@ -442,7 +471,7 @@ export function renderSurface(
     })
     .join('');
   const sections = importBlock ? [HEADER, importBlock, ...declarations] : [HEADER, ...declarations];
-  return { source: sections.join('\n'), warnings, counts, declarations: rendered };
+  return { source: sections.join('\n'), warnings, counts, declarations: rendered, scope };
 }
 
 /**
@@ -527,7 +556,7 @@ function renderIntegerMembers(
 }
 
 /** The decimal spelling of a Swift numeric literal, or `null` when the text is not one. */
-function normalizeNumericLiteral(text: string): string | null {
+export function normalizeNumericLiteral(text: string): string | null {
   const match = NUMERIC_LITERAL.exec(text);
   if (!match) {
     return null;
@@ -544,7 +573,7 @@ function normalizeNumericLiteral(text: string): string | null {
 }
 
 /** A single-quoted TypeScript string literal with escapes for quotes, backslashes, and line breaks. */
-function stringLiteral(value: string): string {
+export function stringLiteral(value: string): string {
   const escaped = JSON.stringify(value).slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'");
   return `'${escaped}'`;
 }
@@ -585,10 +614,14 @@ function renderRecord(record: ExportedRecord, makeContext: ContextFactory): stri
 function renderSharedObject(
   sharedObject: ExportedSharedObject,
   makeContext: ContextFactory,
-  claimTypeName: (name: string) => boolean
+  claimTypeName: (name: string) => boolean,
+  eventsTypes: Map<string, string>
 ): string[] {
   const members = renderClassMembers(sharedObject, makeContext);
   const events = renderEvents(sharedObject, sharedObject.jsName, makeContext, claimTypeName);
+  if (events.typeName) {
+    eventsTypes.set(sharedObject.jsName, events.typeName);
+  }
   const base = `${SHARED_OBJECT_BASE.name}${events.typeArgument}`;
   const declaration = block(
     `export declare class ${sharedObject.jsName} extends ${base} {`,
@@ -648,7 +681,8 @@ function renderClassMembers(jsClass: ExportedJSClass, makeContext: ContextFactor
 function renderModule(
   module: ExportedModule,
   makeContext: ContextFactory,
-  claimTypeName: (name: string) => boolean
+  claimTypeName: (name: string) => boolean,
+  eventsTypes: Map<string, string>
 ): string[] {
   // JS only ever sees the module instance that `requireNativeModule` returns, so a member the Swift
   // side declares `static` is still an instance member of that class in TS.
@@ -662,6 +696,9 @@ function renderModule(
     ),
   ].filter((member): member is string => member !== null);
   const events = renderEvents(module, module.jsName, makeContext, claimTypeName);
+  if (events.typeName) {
+    eventsTypes.set(module.jsName, events.typeName);
+  }
   const base = `${NATIVE_MODULE_BASE.name}${events.typeArgument}`;
   const declaration = block(
     `export declare class ${module.jsName} extends ${base} {`,
@@ -780,7 +817,7 @@ function renderPackage(
   return block(`export type ${PACKAGE_TYPE_NAME} = {`, members, '};');
 }
 
-function isPublic({ accessLevel }: ExportedAccess): boolean {
+export function isPublic({ accessLevel }: ExportedAccess): boolean {
   return accessLevel === 'public' || accessLevel === 'open';
 }
 
@@ -790,6 +827,8 @@ type EventOwner = Owner & { events: ExportedEvent[] };
 type RenderedEvents = {
   /** `export type XEvents = { ... };`, or absent when the map was inlined or there are no events. */
   declaration?: string;
+  /** The name of the type in `declaration`. */
+  typeName?: string;
   /** The type argument for the base class: `<XEvents>`, `<{ ... }>`, or empty without events. */
   typeArgument: string;
 };
@@ -835,6 +874,7 @@ function renderEvents(
   }
   return {
     declaration: block(`export type ${typeName} = {`, listeners, '};'),
+    typeName,
     typeArgument: `<${typeName}>`,
   };
 }
@@ -905,7 +945,7 @@ const JAVASCRIPT_VALUE_TYPES = new Set(['JavaScriptValue', 'JavaScriptObject']);
  * accepts the class in `for...of`, spread and `for await...of`. The element type isn't known. `null`
  * for any other function.
  */
-function iteratorReturnType(fn: ExportedFunction): string | null {
+export function iteratorReturnType(fn: ExportedFunction): string | null {
   if (
     fn.symbol?.kind !== 'wellKnown' ||
     fn.async ||
@@ -925,7 +965,7 @@ function iteratorReturnType(fn: ExportedFunction): string | null {
 }
 
 /** How a function or property is declared, and the key it claims in its body. */
-type MemberKeyName = {
+export type MemberKeyName = {
   /** The member name as declared: the JS name, or a computed name such as `[Symbol.iterator]`. */
   declared: string;
   /** The key the member claims, which a JS name and a symbol never share. */
@@ -940,7 +980,7 @@ type MemberKeyName = {
  * a registered symbol, which TypeScript can't declare in a class: a computed member name needs a
  * `unique symbol` type, and `Symbol.for()` returns `symbol`.
  */
-function memberKeyName(
+export function memberKeyName(
   member: ExportedFunction | ExportedProperty,
   ctx: RenderContext
 ): MemberKeyName | null {
@@ -964,7 +1004,7 @@ function memberKeyName(
   return null;
 }
 
-function renderParameters(
+export function renderParameters(
   parameters: ExportedParameter[],
   file: string,
   location: string,
@@ -990,17 +1030,17 @@ function renderParameters(
  * The TypeScript name of an enum, record, or union: its Swift name without the types it is nested
  * in (`Encoding` for `Options.Encoding`), the way JS sees a nested shared object by default.
  */
-function typeName(qualifiedName: string): string {
+export function typeName(qualifiedName: string): string {
   return qualifiedName.slice(qualifiedName.lastIndexOf('.') + 1);
 }
 
 /** The namespace-qualified key a member occupies in its body. */
-function memberKey(jsName: string, isStatic: boolean): string {
+export function memberKey(jsName: string, isStatic: boolean): string {
   return isStatic ? `static ${jsName}` : jsName;
 }
 
 /** Lays out a declaration body with two-space indentation and a trailing newline. */
-function block(open: string, members: string[], close: string): string {
+export function block(open: string, members: string[], close: string): string {
   if (members.length === 0) {
     return `${open}${close}\n`;
   }
